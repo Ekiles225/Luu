@@ -27,5 +27,5 @@ Cliente de YouTube Music para Android: Kotlin, Jetpack Compose, Media3 e [InnerT
 - BotGuard cambia a menudo: si el PoToken deja de generarse, revisar los cambios de `BotGuardPoTokenMinter.kt` y `po_token.html` en Metrolist.
 
 ## Licencia y aviso
-InnerTubeX es GPL-3.0, así que esta app también debe distribuirse como GPL-3.0.
+Luu se distribuye bajo la licencia GPL-3.0 (ver `LICENSE`), igual que InnerTubeX, de la que depende.
 Usar YouTube Music de esta forma va contra sus Términos de Servicio.
