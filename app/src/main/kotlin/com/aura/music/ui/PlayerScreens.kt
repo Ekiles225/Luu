@@ -1,0 +1,389 @@
+package com.aura.music.ui
+
+import android.os.Build
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.aura.music.R
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aura.music.player.PlayerConnection
+import com.aura.music.player.PlayerUiState
+
+@Composable
+fun MiniPlayer(state: PlayerUiState, player: PlayerConnection, onExpand: () -> Unit) {
+    val song = state.song ?: return
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 6.dp,
+        shadowElevation = 12.dp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clickable(onClick = onExpand),
+    ) {
+        val position by player.position.collectAsStateWithLifecycle()
+        Column {
+            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                AsyncImage(
+                    model = song.thumbnailUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)),
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(song.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        song.artist, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                PlayPauseIcon(state, size = 44, onClick = player::togglePlay)
+                IconButton(onClick = { player.next() }, enabled = state.hasNext) { Icon(Icons.Rounded.SkipNext, null) }
+            }
+            LinearProgressIndicator(
+                progress = { if (state.durationMs > 0) position.ms.toFloat() / state.durationMs else 0f },
+                modifier = Modifier.fillMaxWidth().height(2.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = Color.Transparent,
+                drawStopIndicator = {},
+            )
+        }
+    }
+}
+
+@Composable
+fun FullPlayer(
+    state: PlayerUiState,
+    player: PlayerConnection,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    lyricsOpen: Boolean,
+    lyrics: LyricsState?,
+    onToggleLyrics: () -> Unit,
+    onRetryLyrics: () -> Unit,
+    onCollapse: () -> Unit,
+) {
+    val song = state.song ?: return
+    val accent = MaterialTheme.colorScheme.primary
+    // La portada "respira": se encoge un poco en pausa, como un disco que se detiene.
+    val artScale by animateFloatAsState(if (state.isPlaying) 1f else 0.88f, spring(dampingRatio = 0.6f), label = "art")
+
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        // Fondo: la propia portada muy desenfocada (API 31+), con un degradado del color de acento encima.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            AsyncImage(
+                model = song.artworkUrl, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().blur(80.dp).scale(1.3f),
+                alpha = 0.55f,
+            )
+        }
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to accent.copy(alpha = 0.35f),
+                    0.55f to Color.Black.copy(alpha = 0.55f),
+                    1f to Color.Black.copy(alpha = 0.92f),
+                ),
+            ),
+        )
+
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onCollapse) { Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(32.dp)) }
+                Text(
+                    stringResource(R.string.now_playing).uppercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.7f),
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
+                )
+                IconButton(onClick = onToggleLyrics) {
+                    Icon(
+                        Icons.Rounded.Lyrics, stringResource(R.string.lyrics),
+                        tint = if (lyricsOpen) accent else Color.White.copy(alpha = 0.8f),
+                    )
+                }
+            }
+
+            // Portada o letra, en el mismo espacio.
+            AnimatedContent(
+                lyricsOpen,
+                transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(200)) },
+                label = "artOrLyrics",
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) { showLyrics ->
+                if (showLyrics) {
+                    LyricsView(lyrics, state.isPlaying, player.position, onSeek = player::seekTo, onRetry = onRetryLyrics, modifier = Modifier.fillMaxSize())
+                } else {
+                    SwipeableArtwork(state, player, artScale, accent)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(song.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(4.dp))
+                    Text(song.artist, style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.65f), maxLines = 1)
+                    if (state.hasError) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(stringResource(R.string.playback_error), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                IconButton(onClick = onAddToPlaylist) {
+                    Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.add_to_playlist))
+                }
+                // El corazón "late" al marcarlo.
+                val heartScale by animateFloatAsState(if (isFavorite) 1.15f else 1f, spring(dampingRatio = 0.35f), label = "heart")
+                val haptics = LocalHapticFeedback.current
+                IconButton(onClick = { haptics.performHapticFeedback(HapticFeedbackType.Confirm); onToggleFavorite() }) {
+                    Icon(
+                        if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        stringResource(if (isFavorite) R.string.remove_favorite else R.string.add_favorite),
+                        tint = if (isFavorite) accent else Color.White,
+                        modifier = Modifier.size(28.dp).scale(heartScale),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            SeekBar(state, player)
+
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { player.previous() }, Modifier.size(64.dp)) {
+                    Icon(Icons.Rounded.SkipPrevious, null, Modifier.size(40.dp))
+                }
+                Box(
+                    Modifier.size(84.dp).clip(CircleShape).background(Color.White).pressClickable(player::togglePlay),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PlayPauseIcon(state, size = 84, tint = Color.Black, onClick = player::togglePlay)
+                }
+                IconButton(onClick = { player.next() }, Modifier.size(64.dp), enabled = state.hasNext) {
+                    Icon(Icons.Rounded.SkipNext, null, Modifier.size(40.dp))
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+/**
+ * Portada que se desliza de lado: a la izquierda pasa a la siguiente canción, a la derecha a la
+ * anterior. La portada sale por un lado y la nueva entra por el otro.
+ */
+@Composable
+private fun SwipeableArtwork(state: PlayerUiState, player: PlayerConnection, artScale: Float, accent: Color) {
+    val song = state.song ?: return
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val offset = remember { Animatable(0f) }
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    val latest by rememberUpdatedState(state)
+
+    fun change(forward: Boolean) = scope.launch {
+        val oldId = latest.song?.videoId
+        val exit = if (forward) -widthPx * 1.2f else widthPx * 1.2f
+        offset.animateTo(exit, tween(160))
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        if (forward) player.next() else player.previous()
+        // Esperamos a que llegue la canción nueva (o poco más) para que entre ya su portada.
+        withTimeoutOrNull(600) { snapshotFlow { latest.song?.videoId }.first { it != oldId } }
+        offset.snapTo(-exit)
+        offset.animateTo(0f, auraSpring())
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .draggable(
+                orientation = Orientation.Horizontal,
+                state = rememberDraggableState { delta ->
+                    scope.launch {
+                        val raw = offset.value + delta
+                        // Sin canción siguiente, el gesto hacia la izquierda "resiste".
+                        offset.snapTo(if (raw < 0 && !latest.hasNext) rubberBand(raw, widthPx * 0.08f) else raw)
+                    }
+                },
+                onDragStopped = { velocity ->
+                    val x = offset.value
+                    when {
+                        (x < -widthPx * 0.3f || velocity < -1500f) && latest.hasNext -> change(forward = true)
+                        x > widthPx * 0.3f || velocity > 1500f -> change(forward = false)
+                        else -> scope.launch { offset.animateTo(0f, auraSpring(), initialVelocity = velocity) }
+                    }
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        AsyncImage(
+            model = song.artworkUrl, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .graphicsLayer {
+                    val f = offset.value / widthPx
+                    translationX = offset.value
+                    rotationZ = f * 6f
+                    alpha = 1f - (abs(f) * 0.7f).coerceAtMost(0.7f)
+                    scaleX = artScale; scaleY = artScale
+                }
+                .shadow(32.dp, RoundedCornerShape(28.dp), ambientColor = accent, spotColor = accent)
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        )
+    }
+}
+
+@Composable
+private fun SeekBar(state: PlayerUiState, player: PlayerConnection) {
+    // Mientras se arrastra, mostramos la posición del dedo y solo buscamos al soltar.
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val duration = state.durationMs.coerceAtLeast(1)
+    val position by player.position.collectAsStateWithLifecycle()
+    val fraction = dragging ?: (position.ms.toFloat() / duration).coerceIn(0f, 1f)
+
+    Slider(
+        value = fraction,
+        onValueChange = { dragging = it },
+        onValueChangeFinished = {
+            dragging?.let { player.seekTo((it * duration).toLong()) }
+            dragging = null
+        },
+        colors = SliderDefaults.colors(
+            thumbColor = Color.White,
+            activeTrackColor = Color.White,
+            inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+        ),
+    )
+    Row(Modifier.fillMaxWidth()) {
+        Text(formatTime((fraction * duration).toLong()), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.6f))
+        Spacer(Modifier.weight(1f))
+        Text(formatTime(state.durationMs), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.6f))
+    }
+}
+
+@Composable
+private fun PlayPauseIcon(state: PlayerUiState, size: Int, tint: Color = Color.Unspecified, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(size.dp)) {
+        // El icono cambia con un pequeño giro y escala en lugar de saltar de golpe.
+        val mode = when {
+            state.isBuffering -> 0
+            state.isPlaying -> 1
+            else -> 2
+        }
+        AnimatedContent(
+            mode,
+            transitionSpec = {
+                (fadeIn(tween(150)) + scaleIn(initialScale = 0.6f, animationSpec = auraSpring())) togetherWith
+                    (fadeOut(tween(100)) + scaleOut(targetScale = 0.6f))
+            },
+            label = "playPause",
+        ) { m ->
+            if (m == 0) {
+                CircularProgressIndicator(
+                    Modifier.size((size * 0.45f).dp), strokeWidth = 2.5.dp,
+                    color = if (tint == Color.Unspecified) MaterialTheme.colorScheme.primary else tint,
+                )
+            } else {
+                Icon(
+                    if (m == 1) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = if (tint == Color.Unspecified) MaterialTheme.colorScheme.onSurface else tint,
+                    modifier = Modifier.size((size * 0.55f).dp),
+                )
+            }
+        }
+    }
+}
+
+private fun formatTime(ms: Long): String {
+    val total = ms / 1000
+    return "%d:%02d".format(total / 60, total % 60)
+}
