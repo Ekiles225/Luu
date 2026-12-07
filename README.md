@@ -1,13 +1,81 @@
+<div align="center">
+
+<img src="docs/logo.png" width="128" alt="Luu" />
+
 # Luu
 
-Cliente de YouTube Music para Android: Kotlin, Jetpack Compose, Media3 e [InnerTubeX](https://github.com/MetrolistGroup/innertubex).
+**Tu música de YouTube Music, ligera y bonita. Para Android.**
 
-## Abrir y ejecutar
+<a href="https://github.com/Ekiles225/Luu/releases/latest/download/Luu.apk">
+  <img src="https://img.shields.io/badge/Descargar_APK-Android_8.0+-7C5CE0?style=for-the-badge&logo=android&logoColor=white" alt="Descargar Luu para Android" height="56" />
+</a>
+
+<sub>Un toque y empieza la descarga · siempre la última versión · ~4 MB · gratis y sin anuncios</sub>
+
+<br/>
+
+[![Última versión](https://img.shields.io/github/v/release/Ekiles225/Luu?label=versi%C3%B3n&color=6B4FD1)](https://github.com/Ekiles225/Luu/releases/latest)
+[![Descargas](https://img.shields.io/github/downloads/Ekiles225/Luu/total?label=descargas&color=6B4FD1)](https://github.com/Ekiles225/Luu/releases)
+[![Licencia](https://img.shields.io/badge/licencia-GPL--3.0-6B4FD1)](LICENSE)
+
+</div>
+
+---
+
+## 📲 Cómo instalarla (2 minutos)
+
+1. **Abre esta página en tu teléfono Android** y toca el botón morado **Descargar APK** de arriba.
+2. Cuando termine, toca la notificación **Luu.apk** (o búscala en *Descargas*).
+3. Si el teléfono pregunta, toca **Configuración → Permitir de esta fuente** y vuelve atrás. Es normal: Android lo pide con cualquier app que no viene de Play Store.
+4. Toca **Instalar**. ¡Listo! Busca el fantasmita 👻 en tus apps.
+
+> **¿Actualizar?** Repite los mismos pasos con la versión nueva: se instala encima y conservas tus favoritos, playlists e historial.
+
+<details>
+<summary><b>¿Problemas al instalar?</b></summary>
+
+- **"App no instalada"**: si tenías otra versión de Luu firmada de forma distinta (por ejemplo, compilada por ti), desinstálala primero.
+- **Play Protect avisa**: pasa con las apps que no están en Play Store. Toca *Más detalles → Instalar de todas formas*.
+- **No encuentro el archivo**: abre la app *Archivos* → *Descargas*.
+- Necesitas **Android 8.0 o superior**.
+
+</details>
+
+## ✨ Qué tiene
+
+| | |
+|---|---|
+| 🎵 **Todo YouTube Music** | Busca cualquier canción y sigue con su radio automática |
+| 🏠 **Inicio** | Las recomendaciones de YouTube Music y un mix **Para ti** propio, que aprende de lo que escuchas y de lo que saltas |
+| 🎤 **Letras sincronizadas** | Siguen la canción línea a línea; toca una línea para saltar a ese momento |
+| 📚 **Tu biblioteca** | Favoritos, historial y playlists, guardados en tu teléfono |
+| 🔐 **Tu cuenta (opcional)** | Inicia sesión con la página oficial de Google para ver tus Me gusta y tus playlists |
+| 👆 **Gestos** | Desliza el reproductor arriba y abajo, y la portada a los lados para cambiar de canción |
+| 🌙 **Ligera** | ~4 MB, arranque en menos de medio segundo y caché de lo que ya escuchaste |
+| 🎧 **En segundo plano** | Sigue sonando con la pantalla apagada; controles en la notificación y en los auriculares |
+
+## ❓ Preguntas frecuentes
+
+**¿Es gratis?** Sí, y sin anuncios.
+
+**¿Necesito cuenta de Google?** No. Iniciar sesión es opcional y solo sirve para ver tu biblioteca de YouTube Music. Luu nunca ve tu contraseña: la escribes en la página de Google.
+
+**¿Está en Play Store?** No. Se descarga desde aquí, desde [Releases](https://github.com/Ekiles225/Luu/releases).
+
+**¿Es oficial?** No. Luu no está afiliada a YouTube ni a Google.
+
+---
+
+## 🛠️ Para desarrolladores
+
+Cliente de YouTube Music para Android: Kotlin, Jetpack Compose, Media3 e [InnerTubeX](https://github.com/MetrolistGroup/innertubex). Inspirada en [Metrolist](https://github.com/MetrolistGroup/Metrolist).
+
+### Abrir y ejecutar
 1. Abre esta carpeta en Android Studio (versión reciente con soporte para AGP 9.5).
 2. Deja que sincronice Gradle (descarga InnerTubeX desde JitPack).
 3. Ejecuta en un dispositivo o emulador con Android 8.0+.
 
-## Estructura
+### Estructura
 - `data/YouTubeMusic.kt`: único punto de contacto con YouTube (búsqueda, radio, URL de audio con caché).
 - `player/PlaybackService.kt`: ExoPlayer + MediaSession. Caché en disco → `AuraDataSource` → red.
 - `player/AuraDataSource.kt`: según lo que devuelva YouTube, lee de una URL directa o de una sesión SABR.
@@ -18,14 +86,14 @@ Cliente de YouTube Music para Android: Kotlin, Jetpack Compose, Media3 e [InnerT
 - `data/Account.kt` + `ui/LoginScreen.kt`: inicio de sesión de YouTube Music con la página oficial de Google (solo se guardan las cookies de sesión).
 - `ui/`: Compose. El color de acento se extrae de la portada que suena.
 
-## Pruebas
+### Pruebas
 - `./gradlew :app:testDebugUnitTest`: pruebas contra YouTube real (necesitan red). `SabrSessionTest` comprueba que el audio armado por SABR es idéntico byte a byte a la descarga directa.
 - `./gradlew assembleDebug -PforceSabr`: compila una versión que pide SABR siempre, para probarlo en el teléfono.
 - `./gradlew assembleDebug -PforceClient=WEB_REMIX`: fuerza un cliente que exige PoToken (en logcat: `AuraTokenProvider: PoToken ok`).
 
-## Limitaciones conocidas (siguientes pasos)
+### Limitaciones conocidas (siguientes pasos)
 - BotGuard cambia a menudo: si el PoToken deja de generarse, revisar los cambios de `BotGuardPoTokenMinter.kt` y `po_token.html` en Metrolist.
 
-## Licencia y aviso
+### Licencia y aviso
 Luu se distribuye bajo la licencia GPL-3.0 (ver `LICENSE`), igual que InnerTubeX, de la que depende.
 Usar YouTube Music de esta forma va contra sus Términos de Servicio.

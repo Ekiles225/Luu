@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
@@ -23,12 +25,25 @@ android {
         buildConfigField("String", "FORCE_CLIENT", "\"${project.findProperty("forceClient") ?: ""}\"")
     }
 
+    // Firma de publicación: se lee de ~/.luu-signing/signing.properties (fuera del repositorio).
+    // Si no existe (p. ej. en otro equipo), la release se firma con la clave de depuración.
+    val signingFile = File(System.getProperty("user.home"), ".luu-signing/signing.properties")
+    val luuSigning = if (signingFile.exists()) {
+        val props = Properties().apply { signingFile.inputStream().use { load(it) } }
+        signingConfigs.create("luu") {
+            storeFile = File(props.getProperty("storeFile"))
+            storePassword = props.getProperty("storePassword")
+            keyAlias = props.getProperty("keyAlias")
+            keyPassword = props.getProperty("keyPassword")
+        }
+    } else null
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = luuSigning ?: signingConfigs.getByName("debug")
         }
     }
 
