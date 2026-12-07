@@ -1,5 +1,9 @@
 package com.aura.music.ui
 
+import androidx.compose.material3.IconButton
+
+import androidx.compose.material.icons.rounded.Download
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -121,6 +125,7 @@ fun AccountSection(vm: MainViewModel, padding: PaddingValues) {
                     thumbnailUrl = null,
                     icon = true,
                     loading = false,
+                    onDownload = { vm.download(account.liked) },
                 ) { vm.playList(account.liked) }
             }
         }
@@ -133,7 +138,10 @@ fun AccountSection(vm: MainViewModel, padding: PaddingValues) {
                 )
             }
             items(account.playlists, key = { it.key }) { p ->
-                AccountRow(p.title, p.subtitle, p.thumbnailUrl, icon = false, loading = loadingItem == p.key) {
+                AccountRow(
+                    p.title, p.subtitle, p.thumbnailUrl, icon = false, loading = loadingItem == p.key,
+                    onDownload = { vm.downloadCollection(p) },
+                ) {
                     vm.openHomeItem(p)
                 }
             }
@@ -148,6 +156,7 @@ private fun AccountRow(
     thumbnailUrl: String?,
     icon: Boolean,
     loading: Boolean,
+    onDownload: () -> Unit,
     onClick: () -> Unit,
 ) {
     Row(
@@ -167,6 +176,9 @@ private fun AccountRow(
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(onClick = onDownload) {
+            Icon(Icons.Rounded.Download, stringResource(R.string.download_all), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

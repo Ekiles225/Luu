@@ -1,5 +1,11 @@
 package com.aura.music.ui
 
+import com.aura.music.player.DownloadItem
+
+import androidx.compose.material.icons.rounded.DownloadDone
+
+import androidx.compose.material.icons.rounded.Download
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -63,6 +69,8 @@ fun SongMenu(song: Song, vm: MainViewModel, onRemoveFromPlaylist: (() -> Unit)? 
     var open by remember { mutableStateOf(false) }
     val favorites by vm.favoriteIds.collectAsStateWithLifecycle()
     val isFavorite = song.videoId in favorites
+    val downloads by vm.downloads.collectAsStateWithLifecycle()
+    val download = downloads[song.videoId]
 
     Box {
         IconButton(onClick = { open = true }) {
@@ -84,6 +92,19 @@ fun SongMenu(song: Song, vm: MainViewModel, onRemoveFromPlaylist: (() -> Unit)? 
                 leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
                 onClick = { open = false; vm.requestAddToPlaylist(song) },
             )
+            if (download == null || download.state == DownloadItem.State.Failed) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.download)) },
+                    leadingIcon = { Icon(Icons.Rounded.Download, null) },
+                    onClick = { open = false; vm.download(listOf(song)) },
+                )
+            } else {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.download_remove)) },
+                    leadingIcon = { Icon(Icons.Rounded.DownloadDone, null, tint = MaterialTheme.colorScheme.primary) },
+                    onClick = { open = false; vm.removeDownload(song.videoId) },
+                )
+            }
             if (onRemoveFromPlaylist != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.remove_from_playlist)) },

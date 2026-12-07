@@ -1,5 +1,7 @@
 package com.aura.music.ui
 
+import com.aura.music.player.DownloadItem
+
 import kotlinx.coroutines.coroutineScope
 
 import com.aura.music.data.AccountInfo
@@ -205,6 +207,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- Descargas ----------
+
+    private val downloadsEngine = (app as AuraApp).downloads
+    val downloads: StateFlow<Map<String, DownloadItem>> = downloadsEngine.items
+
+    fun download(songs: List<Song>) {
+        val already = downloads.value
+        val pending = songs.distinctBy { it.videoId }.filter { already[it.videoId]?.state.let { s -> s == null || s == DownloadItem.State.Failed } }
+        if (pending.isEmpty()) return notify(R.string.download_already)
+        downloadsEngine.download(pending)
+        notify(R.string.download_started, pending.size)
+    }
+
+    fun removeDownload(videoId: String) = downloadsEngine.remove(videoId)
+    fun removeAllDownloads() = downloadsEngine.removeAll()
+
+    /** Descarga un álbum o playlist entera: se pide su lista de canciones y se encolan todas. */
+    fun downloadCollection(item: HomeItem.Collection) {
+        viewModelScope.launch {
+            _loadingItem.value = item.key
+            val songs = runCatching { withContext(Dispatchers.IO) { youtube.collection(item.playlistId) } }.getOrNull()
+            _loadingItem.value = null
+            if (songs.isNullOrEmpty()) notify(R.string.error_generic) else download(songs)
+        }
+    }
+
     private val _home = MutableStateFlow(HomeState())
     val home: StateFlow<HomeState> = _home.asStateFlow()
     private var homeJob: Job? = null
@@ -281,6 +309,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var radioJob: Job? = null
 
     init {
+        downloadsEngine.init()
         loadHome()
         loadAccount()
         // Búsqueda mientras escribes, esperando 350 ms de pausa para no saturar la API.

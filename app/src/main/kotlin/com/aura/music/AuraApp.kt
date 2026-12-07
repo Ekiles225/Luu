@@ -41,6 +41,8 @@ class AuraApp : Application(), SingletonImageLoader.Factory {
         ).also { it.setLogin(accountStore.load()) } // la sesión guardada vale desde el arranque
     }
 
+    val downloads by lazy { com.aura.music.player.Downloads(this) }
+
     val accountStore by lazy { com.aura.music.data.AccountStore(this) }
 
     /** Favoritos, historial y playlists (base de datos local). */

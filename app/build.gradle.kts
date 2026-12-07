@@ -26,9 +26,10 @@ android {
     }
 
     // Firma de publicación: se lee de ~/.luu-signing/signing.properties (fuera del repositorio).
-    // Si no existe (p. ej. en otro equipo), la release se firma con la clave de depuración.
+    // Si no existe (p. ej. en otro equipo), o con -PdebugSign (para probar encima de una versión
+    // de pruebas sin borrar datos), la release se firma con la clave de depuración.
     val signingFile = File(System.getProperty("user.home"), ".luu-signing/signing.properties")
-    val luuSigning = if (signingFile.exists()) {
+    val luuSigning = if (signingFile.exists() && project.findProperty("debugSign") == null) {
         val props = Properties().apply { signingFile.inputStream().use { load(it) } }
         signingConfigs.create("luu") {
             storeFile = File(props.getProperty("storeFile"))

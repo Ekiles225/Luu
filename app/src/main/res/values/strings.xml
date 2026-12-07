@@ -65,4 +65,19 @@
     <string name="account_liked">Me gusta</string>
     <string name="account_playlists">Tus playlists</string>
     <string name="account_empty">Aún no hay nada en tu cuenta.</string>
+    <string name="downloads_channel">Descargas</string>
+    <string name="downloads_progress">Descargando %1$d canciones</string>
+    <string name="library_downloads">Descargas</string>
+    <string name="download">Descargar</string>
+    <string name="download_all">Descargar todo</string>
+    <string name="download_remove">Quitar descarga</string>
+    <string name="download_started">Descargando %1$d canciones para escuchar sin conexión</string>
+    <string name="download_already">Ya está descargado</string>
+    <string name="downloads_empty">Aquí aparecerá la música que descargues para escuchar sin conexión.\n\nToca ⋮ en una canción, o mantén pulsado un álbum o playlist en Inicio.</string>
+    <string name="downloaded">Descargada</string>
+    <string name="download_waiting">En cola</string>
+    <string name="download_failed">Falló · toca para reintentar</string>
+    <string name="downloads_size">%1$s en tu teléfono</string>
+    <string name="downloads_remove_all">Borrar todas</string>
+    <string name="downloads_remove_all_confirm">¿Borrar todas las descargas? Las canciones dejarán de estar disponibles sin conexión.</string>
 </resources>

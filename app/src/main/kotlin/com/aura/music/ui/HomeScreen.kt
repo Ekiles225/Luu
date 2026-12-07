@@ -1,5 +1,19 @@
 package com.aura.music.ui
 
+import androidx.compose.runtime.setValue
+
+import androidx.compose.runtime.mutableStateOf
+
+import androidx.compose.ui.platform.LocalHapticFeedback
+
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+
+import androidx.compose.material.icons.rounded.Download
+
+import androidx.compose.material3.DropdownMenuItem
+
+import androidx.compose.material3.DropdownMenu
+
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -167,6 +181,12 @@ private fun Section(section: HomeSection, vm: MainViewModel, currentId: String?,
                         title = item.title, subtitle = item.subtitle, imageUrl = item.thumbnailUrl,
                         isCurrent = item is HomeItem.SongItem && item.song.videoId == currentId,
                         isLoading = item.key == loadingItem, size = 150,
+                        onDownload = {
+                            when (item) {
+                                is HomeItem.SongItem -> vm.download(listOf(item.song))
+                                is HomeItem.Collection -> vm.downloadCollection(item)
+                            }
+                        },
                     ) { vm.openHomeItem(item) }
                 }
             }
@@ -221,9 +241,26 @@ private fun Card(
     isCurrent: Boolean,
     isLoading: Boolean,
     size: Int,
+    /** Al mantener pulsado: menú con "Descargar". */
+    onDownload: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    Column(Modifier.width(size.dp).clip(RoundedCornerShape(16.dp)).pressClickable(onClick)) {
+    var menu by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    Box {
+    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.download)) },
+            leadingIcon = { Icon(Icons.Rounded.Download, null) },
+            onClick = { menu = false; onDownload?.invoke() },
+        )
+    }
+    Column(
+        Modifier.width(size.dp).clip(RoundedCornerShape(16.dp)).pressClickable(
+            onLongClick = onDownload?.let { { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true } },
+            onClick = onClick,
+        ),
+    ) {
         Box(contentAlignment = Alignment.Center) {
             AsyncImage(
                 model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop,
@@ -262,6 +299,7 @@ private fun Card(
             )
         }
         Spacer(Modifier.height(4.dp))
+    }
     }
 }
 

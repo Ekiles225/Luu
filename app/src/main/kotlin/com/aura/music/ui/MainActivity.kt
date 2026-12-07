@@ -1,5 +1,6 @@
 package com.aura.music.ui
 
+
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
@@ -71,6 +72,7 @@ class MainActivity : ComponentActivity() {
             val accent by vm.accent.collectAsStateWithLifecycle()
             val playerState by vm.player.state.collectAsStateWithLifecycle()
             val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
+            val downloads by vm.downloads.collectAsStateWithLifecycle()
             val lyricsOpen by vm.lyricsOpen.collectAsStateWithLifecycle()
             val lyrics by vm.lyrics.collectAsStateWithLifecycle()
             var expandedSaved by rememberSaveable { mutableStateOf(false) }
@@ -157,6 +159,9 @@ class MainActivity : ComponentActivity() {
                         isFavorite = song != null && song.videoId in favoriteIds,
                         onToggleFavorite = { song?.let(vm::toggleFavorite) },
                         onAddToPlaylist = { song?.let(vm::requestAddToPlaylist) },
+                        download = song?.let { downloads[it.videoId] },
+                        // Ya descargada: solo avisa (se quita desde Biblioteca › Descargas, sin sustos).
+                        onDownload = { song?.let { vm.download(listOf(it)) } },
                         lyricsOpen = lyricsOpen,
                         lyrics = lyrics,
                         onToggleLyrics = vm::toggleLyrics,

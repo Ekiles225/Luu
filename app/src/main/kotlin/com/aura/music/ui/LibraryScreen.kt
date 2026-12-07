@@ -1,5 +1,9 @@
 package com.aura.music.ui
 
+import androidx.compose.material.icons.rounded.Download
+
+import androidx.compose.material3.FilledTonalIconButton
+
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -62,6 +66,7 @@ import com.aura.music.data.library.PlaylistSummary
 
 private enum class LibrarySection(val label: Int) {
     Favorites(R.string.library_favorites),
+    Downloads(R.string.library_downloads),
     Recent(R.string.library_recent),
     Playlists(R.string.library_playlists),
     Account(R.string.library_account),
@@ -99,7 +104,10 @@ fun LibraryScreen(vm: MainViewModel, bottomInset: Boolean, onOpenPlaylist: (Long
         Crossfade(section, label = "library") { s ->
             when (s) {
                 LibrarySection.Favorites -> SongList(vm, vm.favorites, R.string.favorites_empty, bottom) { songs ->
-                    PlayButtons(onPlay = { vm.playList(songs) }, onShuffle = { vm.playList(songs, shuffle = true) })
+                    PlayButtons(
+                        onPlay = { vm.playList(songs) }, onShuffle = { vm.playList(songs, shuffle = true) },
+                        onDownload = { vm.download(songs) },
+                    )
                 }
                 LibrarySection.Recent -> {
                     var confirm by remember { mutableStateOf(false) }
@@ -117,6 +125,7 @@ fun LibraryScreen(vm: MainViewModel, bottomInset: Boolean, onOpenPlaylist: (Long
                 }
                 LibrarySection.Playlists -> PlaylistList(vm, bottom, onOpenPlaylist)
                 LibrarySection.Account -> AccountSection(vm, bottom)
+                LibrarySection.Downloads -> DownloadsSection(vm, bottom)
             }
         }
     }
@@ -159,7 +168,7 @@ fun LazyListScope.songItems(
 }
 
 @Composable
-private fun PlayButtons(onPlay: () -> Unit, onShuffle: () -> Unit) {
+fun PlayButtons(onPlay: () -> Unit, onShuffle: () -> Unit, onDownload: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -176,6 +185,11 @@ private fun PlayButtons(onPlay: () -> Unit, onShuffle: () -> Unit) {
             Icon(Icons.Rounded.Shuffle, null)
             Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.shuffle))
+        }
+        if (onDownload != null) {
+            FilledTonalIconButton(onClick = onDownload) {
+                Icon(Icons.Rounded.Download, stringResource(R.string.download_all))
+            }
         }
     }
 }
@@ -276,7 +290,10 @@ fun PlaylistScreen(vm: MainViewModel, playlistId: Long, bottomInset: Boolean, on
                     )
                 }
                 if (list.isNotEmpty()) {
-                    PlayButtons(onPlay = { vm.playList(list) }, onShuffle = { vm.playList(list, shuffle = true) })
+                    PlayButtons(
+                        onPlay = { vm.playList(list) }, onShuffle = { vm.playList(list, shuffle = true) },
+                        onDownload = { vm.download(list) },
+                    )
                 }
             }
             if (songs != null && list.isEmpty()) {
@@ -303,12 +320,12 @@ fun PlaylistScreen(vm: MainViewModel, playlistId: Long, bottomInset: Boolean, on
 }
 
 @Composable
-private fun Loading() = Box(Modifier.fillMaxSize(), Alignment.Center) {
+fun Loading() = Box(Modifier.fillMaxSize(), Alignment.Center) {
     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
 }
 
 @Composable
-private fun EmptyHint(text: String, modifier: Modifier = Modifier.fillMaxSize()) =
+fun EmptyHint(text: String, modifier: Modifier = Modifier.fillMaxSize()) =
     Box(modifier.fillMaxWidth().padding(32.dp), Alignment.Center) {
         Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }

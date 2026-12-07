@@ -11,7 +11,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -71,16 +70,22 @@ class PlaybackService : MediaSessionService() {
         // Cadena de lectura (de fuera hacia dentro):
         // 1) Caché en disco indexada por videoId: lo ya escuchado suena al instante y sin red.
         // 2) AuraDataSource: aura://song/<id> → URL directa (OkHttp) o sesión SABR, solo si falta en caché.
-        sabrSessions = SabrSessions(youtube, cacheDir) { id -> if (id == currentId) currentPositionMs else 0L }
+        sabrSessions = SabrSessions(youtube, cacheDir, positionFor = { id -> if (id == currentId) currentPositionMs else 0L })
         val network = OkHttpDataSource.Factory((application as AuraApp).okHttp)
         val aura = AuraDataSource.Factory(youtube, network, sabrSessions)
         val cached = CacheDataSource.Factory()
             .setCache(audioCache(this))
             .setUpstreamDataSourceFactory(aura)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        // 0) Antes que nada, las descargas (solo lectura): una canción descargada suena sin red.
+        val downloaded = CacheDataSource.Factory()
+            .setCache((application as AuraApp).downloads.cache)
+            .setUpstreamDataSourceFactory(cached)
+            .setCacheWriteDataSinkFactory(null)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
         player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(cached))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(downloaded))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -225,7 +230,7 @@ class PlaybackService : MediaSessionService() {
             cache ?: SimpleCache(
                 File(context.cacheDir, "audio"),
                 LeastRecentlyUsedCacheEvictor(CACHE_BYTES),
-                StandaloneDatabaseProvider(context),
+                Downloads.databaseProvider(context),
             ).also { cache = it }
     }
 }

@@ -37,6 +37,11 @@ class SabrSession(
     cacheDir: File,
     /** Posición actual del reproductor (ms) para esta canción; el servidor marca el ritmo con ella. */
     private val playbackPositionMs: () -> Long,
+    /**
+     * Para descargas: no hay reproductor, así que el "ritmo" lo marca el propio lector. Se le dice
+     * al servidor que la reproducción va por donde va la descarga, y así sigue mandando trozos.
+     */
+    private val followReader: Boolean = false,
 ) {
     val contentLength: Long = bootstrap.contentLengthBytes
         ?: throw IOException("SABR stream without content length")
@@ -68,8 +73,11 @@ class SabrSession(
      * con la canción en pausa la lectura queda bloqueada hasta que se reanude. Solo es un error si
      * la sesión SABR falla o no consigue arrancar. La espera se corta si ExoPlayer interrumpe el hilo.
      */
+    @Volatile private var readerPosition = 0L
+
     fun read(position: Long, buffer: ByteArray, offset: Int, length: Int): Int {
         if (position >= contentLength) return -1
+        readerPosition = position
         synchronized(lock) {
             while (true) {
                 if (closed) throw IOException("SABR session closed")
@@ -152,7 +160,11 @@ class SabrSession(
                     httpClient = httpClient,
                     bootstrap = bootstrap,
                     initialPlayerTimeMs = startMs,
-                    playbackPositionMs = playbackPositionMs,
+                    playbackPositionMs = if (followReader) {
+                        { durationMs * readerPosition / contentLength }
+                    } else {
+                        playbackPositionMs
+                    },
                 ).chunks().collect { chunk ->
                     synchronized(lock) {
                         if (generation != producerGeneration || closed) throw CancellationException()

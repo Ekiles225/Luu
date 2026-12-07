@@ -1,5 +1,11 @@
 package com.aura.music.ui
 
+import com.aura.music.player.DownloadItem
+
+import androidx.compose.material.icons.rounded.DownloadDone
+
+import androidx.compose.material.icons.rounded.Download
+
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
@@ -135,6 +141,8 @@ fun FullPlayer(
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    download: DownloadItem?,
+    onDownload: () -> Unit,
     lyricsOpen: Boolean,
     lyrics: LyricsState?,
     onToggleLyrics: () -> Unit,
@@ -211,6 +219,7 @@ fun FullPlayer(
                         Text(stringResource(R.string.playback_error), color = MaterialTheme.colorScheme.error)
                     }
                 }
+                DownloadButton(download, onDownload)
                 IconButton(onClick = onAddToPlaylist) {
                     Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.add_to_playlist))
                 }
@@ -239,7 +248,7 @@ fun FullPlayer(
                     Icon(Icons.Rounded.SkipPrevious, null, Modifier.size(40.dp))
                 }
                 Box(
-                    Modifier.size(84.dp).clip(CircleShape).background(Color.White).pressClickable(player::togglePlay),
+                    Modifier.size(84.dp).clip(CircleShape).background(Color.White).pressClickable(onClick = player::togglePlay),
                     contentAlignment = Alignment.Center,
                 ) {
                     PlayPauseIcon(state, size = 84, tint = Color.Black, onClick = player::togglePlay)
@@ -386,4 +395,20 @@ private fun PlayPauseIcon(state: PlayerUiState, size: Int, tint: Color = Color.U
 private fun formatTime(ms: Long): String {
     val total = ms / 1000
     return "%d:%02d".format(total / 60, total % 60)
+}
+
+/** Descargar la canción que suena: muestra el progreso y una marca cuando ya está guardada. */
+@Composable
+private fun DownloadButton(download: DownloadItem?, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        when (download?.state) {
+            DownloadItem.State.Done -> Icon(Icons.Rounded.DownloadDone, stringResource(R.string.downloaded), tint = MaterialTheme.colorScheme.primary)
+            DownloadItem.State.Downloading, DownloadItem.State.Queued -> Box(contentAlignment = Alignment.Center) {
+                val p = download.percent
+                if (p > 0f) CircularProgressIndicator(progress = { p / 100f }, Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White)
+                else CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White)
+            }
+            else -> Icon(Icons.Rounded.Download, stringResource(R.string.download))
+        }
+    }
 }

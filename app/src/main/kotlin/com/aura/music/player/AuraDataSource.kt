@@ -112,6 +112,8 @@ class SabrSessions(
     private val cacheDir: File,
     /** Posición del reproductor para [videoId], o 0 si esa canción no es la que suena. */
     private val positionFor: (videoId: String) -> Long,
+    /** true para descargas: el servidor sigue al lector en vez de al reproductor. */
+    private val followReader: Boolean = false,
 ) {
     private val sessions = LinkedHashMap<String, Pair<Any, SabrSession>>()
 
@@ -122,7 +124,7 @@ class SabrSessions(
             sessions.remove(videoId)
             session.close()
         }
-        val session = SabrSession(videoId, bootstrap, youtube.httpClient, cacheDir) { positionFor(videoId) }
+        val session = SabrSession(videoId, bootstrap, youtube.httpClient, cacheDir, { positionFor(videoId) }, followReader)
         sessions[videoId] = bootstrap to session
         while (sessions.size > MAX_SESSIONS) {
             val oldest = sessions.keys.first()
