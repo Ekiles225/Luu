@@ -48,6 +48,7 @@
 | 🎵 **Todo YouTube Music** | Busca cualquier canción y sigue con su radio automática |
 | 🏠 **Inicio** | Las recomendaciones de YouTube Music y un mix **Para ti** propio, que aprende de lo que escuchas y de lo que saltas |
 | 🎤 **Letras sincronizadas** | Siguen la canción línea a línea; toca una línea para saltar a ese momento |
+| 📥 **Sin conexión** | Descarga canciones, álbumes y playlists y escúchalos sin internet |
 | 📚 **Tu biblioteca** | Favoritos, historial y playlists, guardados en tu teléfono |
 | 🔐 **Tu cuenta (opcional)** | Inicia sesión con la página oficial de Google para ver tus Me gusta y tus playlists |
 | 👆 **Gestos** | Desliza el reproductor arriba y abajo, y la portada a los lados para cambiar de canción |
@@ -57,6 +58,8 @@
 ## ❓ Preguntas frecuentes
 
 **¿Es gratis?** Sí, y sin anuncios.
+
+**¿Cómo descargo música?** Toca ⋮ en una canción → *Descargar*, o mantén pulsado un álbum o playlist en Inicio. Lo tienes todo en *Biblioteca → Descargas*, y suena en modo avión.
 
 **¿Necesito cuenta de Google?** No. Iniciar sesión es opcional y solo sirve para ver tu biblioteca de YouTube Music. Luu nunca ve tu contraseña: la escribes en la página de Google.
 
