@@ -29,7 +29,7 @@
 3. Si el teléfono pregunta, toca **Configuración → Permitir de esta fuente** y vuelve atrás. Es normal: Android lo pide con cualquier app que no viene de Play Store.
 4. Toca **Instalar**. ¡Listo! Busca el fantasmita 👻 en tus apps.
 
-> **¿Actualizar?** Repite los mismos pasos con la versión nueva: se instala encima y conservas tus favoritos, playlists e historial.
+> **¿Actualizar?** Desde la 0.3.0, Luu te avisa sola cuando hay una versión nueva: toca **Actualizar** y listo. Si tienes una versión anterior, descárgala una última vez con el botón de arriba e instálala encima; conservas tus favoritos, playlists e historial.
 
 <details>
 <summary><b>¿Problemas al instalar?</b></summary>
