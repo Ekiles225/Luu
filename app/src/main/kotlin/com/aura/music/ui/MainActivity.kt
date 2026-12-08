@@ -173,6 +173,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 AddToPlaylistDialog(vm)
+                UpdateDialog(vm)
 
                 val expanded = sheet.isExpanded
                 BackHandler(enabled = expanded) { sheet.collapse() }

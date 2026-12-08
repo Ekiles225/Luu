@@ -30,9 +30,9 @@ class SabrSessionTest {
         var base = 0L
         var since = System.currentTimeMillis()
         fun jumpTo(ms: Long) { base = ms; since = System.currentTimeMillis() }
-        val session = SabrSession(id, bootstrap, sabrYt.httpClient, Files.createTempDirectory("sabr").toFile()) {
+        val session = SabrSession(id, bootstrap, sabrYt.httpClient, Files.createTempDirectory("sabr").toFile(), playbackPositionMs = {
             (base + (System.currentTimeMillis() - since) * 30).coerceAtMost(bootstrap.durationMs)
-        }
+        })
         val buf = ByteArray(64 * 1024)
 
         fun readRange(from: Long, count: Int): ByteArray {

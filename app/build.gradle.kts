@@ -17,8 +17,9 @@ android {
         applicationId = "com.aura.music"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = (project.findProperty("versionCodeOverride") as String?)?.toInt() ?: 3
+        // -PversionNameOverride=0.1.0-test: para probar el aviso de actualización contra GitHub.
+        versionName = (project.findProperty("versionNameOverride") as String?) ?: "0.3.0"
         // ./gradlew assembleDebug -PforceSabr fuerza streams SABR para probarlos.
         buildConfigField("boolean", "FORCE_SABR", (project.findProperty("forceSabr") != null).toString())
         // ./gradlew assembleDebug -PforceClient=WEB_REMIX fuerza un cliente que usa PoToken.
@@ -92,6 +93,7 @@ dependencies {
     implementation(libs.room.runtime)
     ksp(libs.room.compiler)
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20250517") // org.json real (el de android.jar es solo un esqueleto)
 }
 
 ksp {

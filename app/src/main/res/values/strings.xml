@@ -80,4 +80,12 @@
     <string name="downloads_size">%1$s en tu teléfono</string>
     <string name="downloads_remove_all">Borrar todas</string>
     <string name="downloads_remove_all_confirm">¿Borrar todas las descargas? Las canciones dejarán de estar disponibles sin conexión.</string>
+    <string name="update_title">Hay una versión nueva de Luu</string>
+    <string name="update_version">Versión %1$s</string>
+    <string name="update_now">Actualizar</string>
+    <string name="update_later">Más tarde</string>
+    <string name="update_downloading">Descargando… %1$d %%</string>
+    <string name="update_failed">No se pudo descargar. Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="update_retry">Reintentar</string>
+    <string name="update_hint">Se instalará encima: conservas tus favoritos, playlists y descargas.</string>
 </resources>

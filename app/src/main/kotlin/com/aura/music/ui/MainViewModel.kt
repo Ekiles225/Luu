@@ -55,6 +55,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+sealed interface UpdateState {
+    val update: com.aura.music.data.AppUpdate
+    data class Available(override val update: com.aura.music.data.AppUpdate) : UpdateState
+    data class Downloading(override val update: com.aura.music.data.AppUpdate, val progress: Float) : UpdateState
+    data class Failed(override val update: com.aura.music.data.AppUpdate) : UpdateState
+}
+
 data class AccountState(
     val loggedIn: Boolean,
     val info: AccountInfo? = null,
@@ -207,6 +214,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- Actualizaciones ----------
+
+    private val updater = com.aura.music.data.Updater(app, (app as AuraApp).okHttp)
+    private val _update = MutableStateFlow<UpdateState?>(null)
+    /** Aviso de versión nueva (null: no hay o ya se cerró). */
+    val update: StateFlow<UpdateState?> = _update.asStateFlow()
+
+    private fun checkForUpdate() {
+        viewModelScope.launch {
+            val found = runCatching { updater.check(com.aura.music.BuildConfig.VERSION_NAME) }.getOrNull() ?: return@launch
+            if (!updater.isPostponed(found.version)) _update.value = UpdateState.Available(found)
+        }
+    }
+
+    fun postponeUpdate() {
+        (_update.value as? UpdateState.Available)?.let { updater.postpone(it.update.version) }
+        _update.value = null
+    }
+
+    fun startUpdate() {
+        val update = when (val s = _update.value) {
+            is UpdateState.Available -> s.update
+            is UpdateState.Failed -> s.update
+            else -> return
+        }
+        viewModelScope.launch {
+            _update.value = UpdateState.Downloading(update, 0f)
+            runCatching {
+                updater.download(update) { p -> _update.value = UpdateState.Downloading(update, p) }
+            }.onSuccess { file ->
+                _update.value = null
+                updater.install(file)
+            }.onFailure { e ->
+                if (e is CancellationException) throw e
+                _update.value = UpdateState.Failed(update)
+            }
+        }
+    }
+
     // ---------- Descargas ----------
 
     private val downloadsEngine = (app as AuraApp).downloads
@@ -310,6 +356,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         downloadsEngine.init()
+        checkForUpdate()
         loadHome()
         loadAccount()
         // Búsqueda mientras escribes, esperando 350 ms de pausa para no saturar la API.
