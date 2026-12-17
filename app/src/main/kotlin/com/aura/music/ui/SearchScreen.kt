@@ -1,5 +1,7 @@
 package com.aura.music.ui
 
+import androidx.compose.foundation.lazy.LazyRow
+
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,6 +62,7 @@ fun SearchScreen(vm: MainViewModel, bottomInset: Boolean) {
     val state by vm.search.collectAsStateWithLifecycle()
     val playing by vm.player.state.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
+    val loadingItem by vm.loadingItem.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Text(
@@ -97,12 +100,32 @@ fun SearchScreen(vm: MainViewModel, bottomInset: Boolean) {
                 }
                 SearchState.Error -> Hint(stringResource(R.string.error_generic))
                 is SearchState.Results ->
-                    if (s.songs.isEmpty()) {
+                    if (s.songs.isEmpty() && s.albums.isEmpty()) {
                         Hint(stringResource(R.string.no_results))
                     } else {
                         LazyColumn(
                             contentPadding = PaddingValues(bottom = if (bottomInset) 112.dp else 24.dp),
                         ) {
+                            if (s.albums.isNotEmpty()) {
+                                item(key = "albums") {
+                                    Column {
+                                        SearchLabel(stringResource(R.string.search_albums))
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = 16.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            items(s.albums, key = { it.key }) { album ->
+                                                Card(
+                                                    album.title, album.subtitle, album.thumbnailUrl,
+                                                    isCurrent = false, isLoading = album.key == loadingItem, size = 140,
+                                                    onDownload = { vm.downloadCollection(album) },
+                                                ) { focus.clearFocus(); vm.openCollection(album) }
+                                            }
+                                        }
+                                        if (s.songs.isNotEmpty()) SearchLabel(stringResource(R.string.search_songs))
+                                    }
+                                }
+                            }
                             items(s.songs, key = { it.videoId }) { song ->
                                 SongRow(
                                     song,
@@ -118,6 +141,13 @@ fun SearchScreen(vm: MainViewModel, bottomInset: Boolean) {
         }
     }
 }
+
+@Composable
+private fun SearchLabel(text: String) = Text(
+    text,
+    style = MaterialTheme.typography.titleMedium,
+    modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp),
+)
 
 @Composable
 private fun Hint(text: String) = Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {

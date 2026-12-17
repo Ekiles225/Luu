@@ -234,7 +234,7 @@ private fun SongGrid(songs: List<Song>, vm: MainViewModel, currentId: String?) {
 }
 
 @Composable
-private fun Card(
+fun Card(
     title: String,
     subtitle: String,
     imageUrl: String?,

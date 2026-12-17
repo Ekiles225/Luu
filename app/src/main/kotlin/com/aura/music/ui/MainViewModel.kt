@@ -100,7 +100,7 @@ sealed interface LyricsState {
 sealed interface SearchState {
     data object Idle : SearchState
     data object Loading : SearchState
-    data class Results(val songs: List<Song>) : SearchState
+    data class Results(val songs: List<Song>, val albums: List<HomeItem.Collection> = emptyList()) : SearchState
     data object Error : SearchState
 }
 
@@ -443,7 +443,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         searchJob = viewModelScope.launch {
             _search.value = SearchState.Loading
             _search.value = try {
-                SearchState.Results(withContext(Dispatchers.IO) { youtube.search(q) })
+                withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        // Los álbumes son un extra: si fallan, se muestran solo las canciones.
+                        val albums = async { runCatching { youtube.searchAlbums(q) }.getOrDefault(emptyList()) }
+                        val songs = youtube.search(q)
+                        SearchState.Results(songs, albums.await())
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

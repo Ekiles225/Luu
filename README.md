@@ -45,7 +45,7 @@
 
 | | |
 |---|---|
-| 🎵 **Todo YouTube Music** | Busca cualquier canción y sigue con su radio automática |
+| 🎵 **Todo YouTube Music** | Busca cualquier canción, o un cantante y sus álbumes, y sigue con su radio automática |
 | 🏠 **Inicio** | Las recomendaciones de YouTube Music y un mix **Para ti** propio, que aprende de lo que escuchas y de lo que saltas |
 | 🎤 **Letras sincronizadas** | Siguen la canción línea a línea; toca una línea para saltar a ese momento |
 | 📥 **Sin conexión** | Descarga canciones, álbumes y playlists y escúchalos sin internet |

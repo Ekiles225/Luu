@@ -168,6 +168,30 @@ class YouTubeMusic(
     }
 
     /**
+     * Álbumes, sencillos y EPs que coinciden con la búsqueda (p. ej. al buscar un cantante).
+     * Cada uno trae su playlistId (OLAK5uy_…), con el que se abre o descarga como cualquier lista.
+     */
+    suspend fun searchAlbums(query: String): List<HomeItem.Collection> {
+        val body = catalog.search(YouTubeClient.WEB_REMIX, query = query, params = FILTER_ALBUMS).bodyAsText()
+        return findAll(json.parseToJsonElement(body), "musicResponsiveListItemRenderer")
+            .mapNotNull(::parseAlbumItem)
+            .distinctBy { it.playlistId }
+    }
+
+    private fun parseAlbumItem(item: JsonObject): HomeItem.Collection? {
+        val playlistId = findAll(item.obj("overlay") ?: return null, "watchPlaylistEndpoint")
+            .firstNotNullOfOrNull { it.str("playlistId") } ?: return null
+        val columns = item.arr("flexColumns") ?: return null
+        fun column(i: Int) = columns.getOrNull(i)?.obj("musicResponsiveListItemFlexColumnRenderer")?.obj("text")?.arr("runs")?.joinRuns()
+        return HomeItem.Collection(
+            playlistId = playlistId,
+            title = column(0) ?: return null,
+            subtitle = column(1).orEmpty(),
+            thumbnailUrl = item.obj("thumbnail")?.obj("musicThumbnailRenderer")?.obj("thumbnail")?.bestThumbnail(),
+        )
+    }
+
+    /**
      * Página de inicio de YouTube Music. Sin [continuation] pide la primera página; con ella, la
      * siguiente (YouTube la entrega por partes según se baja).
      */
@@ -385,6 +409,8 @@ class YouTubeMusic(
     private companion object {
         /** Parámetro de búsqueda de YouTube Music para "solo canciones". */
         const val FILTER_SONGS = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
+        /** Mismo parámetro, para "solo álbumes" (incluye sencillos y EPs). */
+        const val FILTER_ALBUMS = "EgWKAQIYAWoKEAkQBRAKEAMQBA%3D%3D"
         const val MAX_ATTEMPTS = 2
         const val MAX_LIST_PAGES = 30
         val SONG_LIST_KEYS = listOf(

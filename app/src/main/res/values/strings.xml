@@ -113,4 +113,6 @@
     <string name="sleep_badge_end">⏾ al terminar</string>
     <!-- Sonido -->
     <string name="normalize">Volumen igualado</string>
+    <string name="search_albums">Álbumes y sencillos</string>
+    <string name="search_songs">Canciones</string>
 </resources>
