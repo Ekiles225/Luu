@@ -50,10 +50,14 @@
 | 🎤 **Letras sincronizadas** | Siguen la canción línea a línea; toca una línea para saltar a ese momento |
 | 📥 **Sin conexión** | Descarga canciones, álbumes y playlists y escúchalos sin internet |
 | 📚 **Tu biblioteca** | Favoritos, historial y playlists, guardados en tu teléfono |
-| 🔐 **Tu cuenta (opcional)** | Inicia sesión con la página oficial de Google para ver tus Me gusta y tus playlists |
+| 🔐 **Tu cuenta (opcional)** | Inicia sesión con la página oficial de Google: tus Me gusta y tus playlists de YouTube, junto a las de Luu, completas y eligiendo por qué canción empezar |
+| 📋 **Cola** | Mira qué viene después, reordena arrastrando, quita deslizando; «Reproducir a continuación» y «Añadir a la cola» |
+| 🔀 **Aleatorio y repetir** | Aleatorio, repetir la cola o repetir una canción |
+| 😴 **Temporizador para dormir** | La música se apaga sola (con fundido) a los minutos que elijas o al terminar la canción |
+| 🔊 **Volumen igualado** | Las canciones demasiado fuertes se bajan al mismo nivel que las demás |
 | 👆 **Gestos** | Desliza el reproductor arriba y abajo, y la portada a los lados para cambiar de canción |
 | 🌙 **Ligera** | ~4 MB, arranque en menos de medio segundo y caché de lo que ya escuchaste |
-| 🎧 **En segundo plano** | Sigue sonando con la pantalla apagada; controles en la notificación y en los auriculares |
+| 🎧 **En segundo plano** | Sigue sonando con la pantalla apagada; controles en la notificación y en los auriculares. Si se corta el internet, sigue sola al volver |
 
 ## ❓ Preguntas frecuentes
 

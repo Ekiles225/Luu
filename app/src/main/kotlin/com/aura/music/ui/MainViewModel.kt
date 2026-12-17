@@ -71,6 +71,18 @@ data class AccountState(
     val error: Boolean = false,
 )
 
+/** Álbum o playlist abierta (de YouTube): cabecera y canciones (null mientras cargan). */
+data class CollectionView(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val thumbnailUrl: String?,
+    val songs: List<Song>? = null,
+    val error: Boolean = false,
+    /** null para "Me gusta" (ya cargada con la cuenta). */
+    val source: HomeItem.Collection? = null,
+)
+
 data class HomeState(
     val sections: List<HomeSection> = emptyList(),
     val continuation: String? = null,
@@ -339,22 +351,73 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val index = forYou.indexOfFirst { it.videoId == item.song.videoId }
                 if (index >= 0) playList(forYou, index) else play(item.song)
             }
-            is HomeItem.Collection -> {
-                collectionJob?.cancel()
-                _loadingItem.value = item.key
-                collectionJob = viewModelScope.launch {
-                    val songs = runCatching { withContext(Dispatchers.IO) { youtube.collection(item.playlistId) } }.getOrNull()
-                    if (songs.isNullOrEmpty()) notify(R.string.error_generic) else playList(songs)
-                    _loadingItem.value = null
-                }
-            }
+            is HomeItem.Collection -> openCollection(item)
         }
     }
+
+    // ---------- Álbumes y playlists de YouTube ----------
+
+    private val _collection = MutableStateFlow<CollectionView?>(null)
+    val collection: StateFlow<CollectionView?> = _collection.asStateFlow()
+
+    /** Abre un álbum o playlist para ver sus canciones y elegir cuál escuchar. */
+    fun openCollection(item: HomeItem.Collection) {
+        collectionJob?.cancel()
+        _collection.value = CollectionView(item.key, item.title, item.subtitle, item.thumbnailUrl, source = item)
+        collectionJob = viewModelScope.launch {
+            val songs = runCatching { withContext(Dispatchers.IO) { youtube.collection(item.playlistId) } }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+            _collection.value = _collection.value?.takeIf { it.key == item.key }?.copy(songs = songs.orEmpty(), error = songs == null)
+        }
+    }
+
+    fun retryCollection() { _collection.value?.source?.let(::openCollection) }
+
+    fun openLiked() {
+        collectionJob?.cancel()
+        val liked = _account.value.liked
+        _collection.value = CollectionView(
+            "liked", getApplication<Application>().getString(R.string.account_liked),
+            getApplication<Application>().resources.getQuantityString(R.plurals.song_count, liked.size, liked.size),
+            liked.firstOrNull()?.artworkUrl, songs = liked,
+        )
+    }
+
+    fun closeCollection() {
+        collectionJob?.cancel()
+        _collection.value = null
+    }
+
+    // ---------- Cola, temporizador y sonido ----------
+
+    fun playNext(song: Song) {
+        if (player.playNext(song)) notify(R.string.queue_play_next_done) else play(song)
+    }
+
+    fun addToQueue(song: Song) {
+        if (player.addToQueue(song)) notify(R.string.queue_added) else play(song)
+    }
+
+    val sleepTimer = com.aura.music.player.SleepTimer.state
+    fun startSleepTimer(minutes: Int) {
+        com.aura.music.player.SleepTimer.start(minutes)
+        notify(R.string.sleep_set, minutes)
+    }
+    fun sleepAtEndOfSong() {
+        com.aura.music.player.SleepTimer.endOfSong()
+        notify(R.string.sleep_set_end)
+    }
+    fun cancelSleepTimer() = com.aura.music.player.SleepTimer.cancel()
+
+    val normalize: StateFlow<Boolean> = com.aura.music.player.SoundSettings.normalize
+    fun setNormalize(on: Boolean) = com.aura.music.player.SoundSettings.setNormalize(getApplication(), on)
 
     private var searchJob: Job? = null
     private var radioJob: Job? = null
 
     init {
+        com.aura.music.player.SoundSettings.init(app)
         downloadsEngine.init()
         checkForUpdate()
         loadHome()
@@ -405,7 +468,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun playList(songs: List<Song>, startIndex: Int = 0, shuffle: Boolean = false) {
         if (songs.isEmpty()) return
         radioJob?.cancel()
-        if (shuffle) player.playQueue(songs.shuffled()) else player.playQueue(songs, startIndex)
+        if (shuffle) player.playQueue(songs.shuffled(), original = songs) else player.playQueue(songs, startIndex)
     }
 
     fun toggleFavorite(song: Song) = viewModelScope.launch {

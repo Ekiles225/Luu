@@ -106,10 +106,33 @@ class YouTubeMusic(
     /** Canciones que marcaste "Me gusta" en YouTube Music. */
     suspend fun likedSongs(): List<Song> {
         check(loggedIn)
-        val body = accountTube.browse(YouTubeClient.WEB_REMIX, browseId = "FEmusic_liked_videos", setLogin = true).bodyAsText()
-        return findAll(json.parseToJsonElement(body), "musicResponsiveListItemRenderer")
-            .mapNotNull { parseListItem(it) ?: parseListItemFallback(it) }
-            .distinctBy { it.videoId }
+        return browseAllSongs(accountTube, "FEmusic_liked_videos", login = true)
+    }
+
+    /**
+     * Todas las canciones de una página de lista (playlist, álbum, Me gusta), siguiendo las
+     * "continuaciones": YouTube entrega unas 100 por respuesta y el resto bajo demanda.
+     */
+    private suspend fun browseAllSongs(tube: InnerTube, browseId: String, login: Boolean): List<Song> {
+        val songs = LinkedHashMap<String, Song>()
+        var body = tube.browse(YouTubeClient.WEB_REMIX, browseId = browseId, setLogin = login).bodyAsText()
+        repeat(MAX_LIST_PAGES) {
+            val root = json.parseToJsonElement(body)
+            // Solo la lista de canciones: debajo YouTube añade carruseles ("Más playlists"…) que
+            // tienen sus propias continuaciones y no interesan.
+            val lists = SONG_LIST_KEYS.flatMap { findAll(root, it) }
+            val before = songs.size
+            lists.flatMap { findAll(it, "musicResponsiveListItemRenderer") }
+                .mapNotNull { parseListItem(it) ?: parseListItemFallback(it) }
+                .forEach { songs.putIfAbsent(it.videoId, it) }
+            if (it > 0 && songs.size == before) return songs.values.toList()
+            val token = lists.firstNotNullOfOrNull { list ->
+                findAll(list, "continuationCommand").firstNotNullOfOrNull { c -> c.str("token") }
+                    ?: findAll(list, "nextContinuationData").firstNotNullOfOrNull { c -> c.str("continuation") }
+            } ?: return songs.values.toList()
+            body = tube.browse(YouTubeClient.WEB_REMIX, continuation = token, setLogin = login).bodyAsText()
+        }
+        return songs.values.toList()
     }
 
     /** Tus playlists (creadas y guardadas) en YouTube Music. */
@@ -164,6 +187,12 @@ class YouTubeMusic(
     /** Canciones de una playlist, álbum o mix, tal como las encola YouTube Music. */
     suspend fun collection(playlistId: String): List<Song> {
         ensureVisitorData()
+        // Playlists y álbumes: la página completa. Los mixes/radios (RD…) no tienen página fija:
+        // para ellos (o si falla) se usa la cola que arma YouTube al reproducir, que trae ~25.
+        if (!playlistId.startsWith("RDAMVM") && !playlistId.startsWith("RDEM") && !playlistId.startsWith("RDAT")) {
+            runCatching { browseAllSongs(catalog, "VL$playlistId", login = loggedIn) }
+                .getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
+        }
         val body = catalog.next(YouTubeClient.WEB_REMIX, videoId = null, playlistId = playlistId).bodyAsText()
         return findAll(json.parseToJsonElement(body), "playlistPanelVideoRenderer")
             .mapNotNull(::parsePanelItem)
@@ -357,6 +386,11 @@ class YouTubeMusic(
         /** Parámetro de búsqueda de YouTube Music para "solo canciones". */
         const val FILTER_SONGS = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
         const val MAX_ATTEMPTS = 2
+        const val MAX_LIST_PAGES = 30
+        val SONG_LIST_KEYS = listOf(
+            "musicPlaylistShelfRenderer", "musicShelfRenderer",
+            "musicPlaylistShelfContinuation", "musicShelfContinuation", "appendContinuationItemsAction",
+        )
         const val MAX_CACHED_STREAMS = 64
         val DURATION = Regex("""\d{1,2}(:\d{2}){1,2}""")
     }

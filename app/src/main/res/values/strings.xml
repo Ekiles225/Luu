@@ -25,7 +25,7 @@
     <string name="library_playlists">Playlists</string>
     <string name="favorites_empty">Toca el corazón de una canción para guardarla aquí</string>
     <string name="recent_empty">Aquí aparecerá lo que escuches</string>
-    <string name="playlists_empty">Aún no tienes playlists</string>
+    <string name="playlists_empty">Aún no has creado playlists en Luu</string>
     <string name="playlist_empty">Esta playlist está vacía. Añade canciones desde su menú ⋮</string>
     <string name="play_all">Reproducir</string>
     <string name="shuffle">Aleatorio</string>
@@ -57,7 +57,8 @@
     <string name="close">Cerrar</string>
     <string name="login_title">Iniciar sesión en YouTube Music</string>
     <string name="login_failed">No se pudo iniciar sesión. Inténtalo de nuevo.</string>
-    <string name="library_account">YouTube</string>
+    <string name="library_youtube_section">De YouTube Music</string>
+    <string name="account_signin_short">Trae tus Me gusta y tus playlists</string>
     <string name="account_signin_title">Conecta tu cuenta</string>
     <string name="account_signin_body">Inicia sesión en la página de Google para ver tus Me gusta, tus playlists y un inicio hecho para ti. Luu no ve tu contraseña.</string>
     <string name="account_signin">Iniciar sesión</string>
@@ -88,4 +89,28 @@
     <string name="update_failed">No se pudo descargar. Revisa tu conexión e inténtalo de nuevo.</string>
     <string name="update_retry">Reintentar</string>
     <string name="update_hint">Se instalará encima: conservas tus favoritos, playlists y descargas.</string>
+    <!-- Cola -->
+    <string name="queue_title">Cola de reproducción</string>
+    <string name="queue_next">A continuación</string>
+    <string name="queue_empty">No hay más canciones en la cola</string>
+    <string name="queue_play_next">Reproducir a continuación</string>
+    <string name="queue_add">Añadir a la cola</string>
+    <string name="queue_play_next_done">Sonará a continuación</string>
+    <string name="queue_added">Añadida a la cola</string>
+    <string name="queue_reorder">Arrastrar para mover</string>
+    <string name="queue_remove">Quitar de la cola</string>
+    <string name="repeat">Repetir</string>
+    <!-- Temporizador -->
+    <string name="sleep_title">Temporizador para dormir</string>
+    <string name="sleep_minutes">%d minutos</string>
+    <string name="sleep_end_of_song">Al terminar la canción</string>
+    <string name="sleep_off">Apagar temporizador</string>
+    <string name="sleep_set">La música se detendrá en %d min</string>
+    <string name="sleep_set_end">La música se detendrá al terminar esta canción</string>
+    <string name="sleep_active">Se detiene en %d min</string>
+    <string name="sleep_active_end">Se detiene al terminar la canción</string>
+    <string name="sleep_badge">⏾ %d min</string>
+    <string name="sleep_badge_end">⏾ al terminar</string>
+    <!-- Sonido -->
+    <string name="normalize">Volumen igualado</string>
 </resources>

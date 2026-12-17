@@ -66,6 +66,10 @@ class SabrSession(
     private var failure: Throwable? = null
     private var closed = false
 
+    // Cortes de red: el productor se relanza solo, con espera creciente, antes de dar error.
+    private var consecutiveFailures = 0
+    private var retryAt = 0L
+
     /**
      * Lee hasta [length] bytes en [position], esperando a que lleguen si hace falta.
      *
@@ -89,7 +93,7 @@ class SabrSession(
                     return n
                 }
                 failure?.let { throw IOException("SABR stream failed", it) }
-                ensureProducerCovers(position)
+                if (System.currentTimeMillis() >= retryAt) ensureProducerCovers(position)
                 if (producerFirstByte == null && System.currentTimeMillis() - firstAttemptAt(position) > STARTUP_TIMEOUT_MS) {
                     throw IOException("SABR stream did not start for byte $position")
                 }
@@ -171,6 +175,7 @@ class SabrSession(
                         raf.seek(chunk.startRange)
                         raf.write(chunk.data)
                         addRange(chunk.startRange, chunk.endRangeExclusive)
+                        consecutiveFailures = 0
                         if (!chunk.isInitialization) {
                             chunk.startMs?.let { segments[chunk.startRange] = chunk.endRangeExclusive to it }
                             if (producerFirstByte == null) producerFirstByte = chunk.startRange
@@ -187,7 +192,16 @@ class SabrSession(
                 // Reemplazado por otro productor o sesión cerrada.
             } catch (e: Throwable) {
                 synchronized(lock) {
-                    if (generation == producerGeneration) failure = e
+                    if (generation == producerGeneration) {
+                        // Un corte breve de red no debe parar la música: se reintenta desde donde
+                        // iba (1 s, 2 s, 4 s…). Solo tras varios fallos seguidos se da por perdido.
+                        consecutiveFailures++
+                        if (consecutiveFailures > MAX_PRODUCER_RETRIES) {
+                            failure = e
+                        } else {
+                            retryAt = System.currentTimeMillis() + (1_000L shl (consecutiveFailures - 1))
+                        }
+                    }
                     lock.notifyAll()
                 }
             }
@@ -228,6 +242,7 @@ class SabrSession(
         const val WAIT_SLICE_MS = 250L
         const val STARTUP_GRACE_MS = 8_000L
         const val STARTUP_TIMEOUT_MS = 25_000L
+        const val MAX_PRODUCER_RETRIES = 4
 
         /** Si el byte pedido está a más de esto del frente de descarga, conviene saltar. */
         const val MAX_FORWARD_GAP_BYTES = 1_500_000L

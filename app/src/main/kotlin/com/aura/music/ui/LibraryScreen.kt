@@ -69,12 +69,14 @@ private enum class LibrarySection(val label: Int) {
     Downloads(R.string.library_downloads),
     Recent(R.string.library_recent),
     Playlists(R.string.library_playlists),
-    Account(R.string.library_account),
 }
 
 @Composable
 fun LibraryScreen(vm: MainViewModel, bottomInset: Boolean, onOpenPlaylist: (Long) -> Unit) {
-    var section by rememberSaveable { mutableStateOf(LibrarySection.Favorites) }
+    // Se guarda por nombre: si una versión vieja guardó una pestaña que ya no existe, se ignora.
+    var sectionName by rememberSaveable { mutableStateOf(LibrarySection.Favorites.name) }
+    val section = LibrarySection.entries.firstOrNull { it.name == sectionName } ?: LibrarySection.Playlists
+    fun select(s: LibrarySection) { sectionName = s.name }
     val bottom = PaddingValues(bottom = if (bottomInset) 112.dp else 24.dp)
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -90,7 +92,7 @@ fun LibraryScreen(vm: MainViewModel, bottomInset: Boolean, onOpenPlaylist: (Long
             LibrarySection.entries.forEach { s ->
                 FilterChip(
                     selected = section == s,
-                    onClick = { section = s },
+                    onClick = { select(s) },
                     label = { Text(stringResource(s.label)) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.primary,
@@ -124,7 +126,6 @@ fun LibraryScreen(vm: MainViewModel, bottomInset: Boolean, onOpenPlaylist: (Long
                     }
                 }
                 LibrarySection.Playlists -> PlaylistList(vm, bottom, onOpenPlaylist)
-                LibrarySection.Account -> AccountSection(vm, bottom)
                 LibrarySection.Downloads -> DownloadsSection(vm, bottom)
             }
         }
@@ -197,6 +198,8 @@ fun PlayButtons(onPlay: () -> Unit, onShuffle: () -> Unit, onDownload: (() -> Un
 @Composable
 private fun PlaylistList(vm: MainViewModel, padding: PaddingValues, onOpen: (Long) -> Unit) {
     val playlists by vm.playlists.collectAsStateWithLifecycle()
+    val account by vm.account.collectAsStateWithLifecycle()
+    val loadingItem by vm.loadingItem.collectAsStateWithLifecycle()
     var creating by rememberSaveable { mutableStateOf(false) }
     val list = playlists ?: return Loading()
 
@@ -212,9 +215,11 @@ private fun PlaylistList(vm: MainViewModel, padding: PaddingValues, onOpen: (Lon
             }
         }
         if (list.isEmpty()) {
-            item { EmptyHint(stringResource(R.string.playlists_empty), Modifier.padding(top = 48.dp)) }
+            item { EmptyHint(stringResource(R.string.playlists_empty), Modifier.padding(vertical = 16.dp)) }
         }
         items(list, key = { it.id }) { p -> Box(Modifier.animateItem()) { PlaylistRow(p) { onOpen(p.id) } } }
+        // Debajo, las de tu cuenta de YouTube Music (o la invitación a conectarla).
+        youtubeItems(vm, account, loadingItem)
     }
 
     if (creating) {

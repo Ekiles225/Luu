@@ -2,6 +2,9 @@ package com.aura.music.player
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -25,6 +28,10 @@ import com.aura.music.data.Song
 import com.aura.music.data.YouTubeMusic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlin.math.pow
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -54,11 +61,34 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    /** videoId para el que ya reintentamos tras un error (para no reintentar en bucle). */
-    private var retriedId: String? = null
+    // Recuperación de errores: casi siempre son cortes de red o enlaces caducados, no canciones
+    // rotas. Se reintenta con espera creciente y, sin conexión, se espera a que vuelva la red.
+    private var errorId: String? = null
+    private var errorAtMs = 0L
+    private var errorRetries = 0
+    private var waitingForNetwork = false
+    private val retryCurrent = Runnable { if (player.playerError != null) player.prepare() }
+    private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return
+            handler.post {
+                if (waitingForNetwork && player.playerError != null) {
+                    waitingForNetwork = false
+                    errorRetries = 0
+                    player.prepare() // sigue desde donde se quedó, con o sin play según estaba
+                }
+            }
+        }
+    }
 
     /** Última canción apuntada en el historial (para no apuntarla dos veces seguidas). */
     private var recordedId: String? = null
+
+    // Volumen: ganancia del "volumen igualado" × atenuación del temporizador (fundido final).
+    private var loudnessGain = 1f
+    private var sleepFade = 1f
+    private var sleepJob: Job? = null
 
     private var listenedId: String? = null
     private var listenedItem: MediaItem? = null
@@ -98,16 +128,21 @@ class PlaybackService : MediaSessionService() {
             .setLoadControl(
                 // Arranque rápido: empieza a sonar con 1 s de buffer en lugar de 2,5 s.
                 DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(15_000, 60_000, 1_000, 2_000)
+                        // Tras quedarse sin buffer espera 4 s (no 2) antes de seguir: con red floja
+                    // evita el "suena-se corta-suena" constante.
+                    .setBufferDurationsMs(15_000, 60_000, 1_000, 4_000)
                     .build(),
             )
             .build()
 
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                retriedId = null
+                handler.removeCallbacks(retryCurrent)
+                errorRetries = 0
+                waitingForNetwork = false
                 recordListen(reason)
                 syncPosition()
+                updateLoudness()
                 prefetchNext()
                 if (player.isPlaying) recordPlay()
             }
@@ -116,33 +151,115 @@ class PlaybackService : MediaSessionService() {
                 if (isPlaying) recordPlay()
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // "Al terminar la canción": ya se pausó sola al final, el temporizador se apaga.
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) SleepTimer.cancel()
+            }
+
             override fun onPositionDiscontinuity(
                 oldPosition: Player.PositionInfo,
                 newPosition: Player.PositionInfo,
                 reason: Int,
             ) = syncPosition() // tras adelantar, SABR debe saber la nueva posición cuanto antes
 
-            override fun onPlayerError(error: PlaybackException) {
-                // Lo más común es que la URL o la sesión SABR hayan caducado: se descartan y se
-                // reintenta una vez desde el mismo punto. Si vuelve a fallar, se salta la canción.
-                val current = player.currentMediaItem ?: return
-                if (retriedId != current.mediaId) {
-                    retriedId = current.mediaId
-                    youtube.invalidateStream(current.mediaId)
-                    sabrSessions.invalidate(current.mediaId)
-                    player.prepare()
-                    player.play()
-                } else if (player.hasNextMediaItem()) {
-                    player.seekToNextMediaItem()
-                    player.prepare()
-                    player.play()
-                }
-            }
+            override fun onPlayerError(error: PlaybackException) = handleError()
         })
         handler.post(positionTicker)
+        runCatching { connectivity.registerDefaultNetworkCallback(networkCallback) }
+        SoundSettings.init(this)
+        scope.launch(Dispatchers.Main) { SleepTimer.state.collect(::applySleepTimer) }
+        scope.launch(Dispatchers.Main) { SoundSettings.normalize.collect { updateLoudness() } }
 
         session = MediaSession.Builder(this, player).build()
     }
+
+    /**
+     * Antes, un segundo error en la misma canción (aunque fuera minutos después, por un bache de
+     * red) la saltaba: parecía que la música "cambiaba sola". Ahora:
+     *  - Sin internet: se queda en espera y sigue sola, en el mismo punto, al volver la conexión.
+     *  - Con internet: hasta 3 reintentos (0,5 s, 2 s, 5 s) renovando el enlace; el contador se
+     *    reinicia si la canción avanzó bien desde el último fallo.
+     *  - Solo se salta una canción que no llega ni a empezar (no se puede reproducir). A mitad de
+     *    canción nunca se salta: queda en pausa y el botón de play reintenta.
+     */
+    private fun handleError() {
+        val current = player.currentMediaItem ?: return
+        val position = player.currentPosition
+        if (current.mediaId != errorId || position - errorAtMs > 20_000) errorRetries = 0
+        errorId = current.mediaId
+        errorAtMs = position
+        youtube.invalidateStream(current.mediaId)
+        sabrSessions.invalidate(current.mediaId)
+        handler.removeCallbacks(retryCurrent)
+
+        if (!isOnline()) {
+            waitingForNetwork = true
+            return
+        }
+        if (errorRetries < RETRY_DELAYS_MS.size) {
+            handler.postDelayed(retryCurrent, RETRY_DELAYS_MS[errorRetries++])
+            return
+        }
+        if (position < 3_000 && player.hasNextMediaItem()) {
+            player.seekToNextMediaItem()
+            player.prepare()
+        }
+    }
+
+    private fun applyVolume() {
+        player.volume = (loudnessGain * sleepFade).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Volumen igualado: YouTube indica cuántos dB más fuerte que su referencia está cada canción
+     * (loudnessDb). Las que suenan más fuerte se bajan hasta la referencia, como hace YouTube; las
+     * más bajas se dejan igual (subirlas podría saturar).
+     */
+    private fun updateLoudness() {
+        val id = player.currentMediaItem?.mediaId ?: return
+        if (!SoundSettings.normalize.value) {
+            loudnessGain = 1f
+            applyVolume()
+            return
+        }
+        scope.launch {
+            val db = runCatching { youtube.resolveStream(id).loudnessDb }.getOrNull()
+            val gain = if (db != null && db > 0) 10.0.pow(-db / 20).toFloat().coerceIn(0.3f, 1f) else 1f
+            withContext(Dispatchers.Main) {
+                if (player.currentMediaItem?.mediaId == id) {
+                    loudnessGain = gain
+                    applyVolume()
+                }
+            }
+        }
+    }
+
+    /** Temporizador para dormir: al llegar la hora baja el volumen poco a poco y pausa. */
+    private fun applySleepTimer(state: SleepTimer.State) {
+        sleepJob?.cancel()
+        player.pauseAtEndOfMediaItems = state == SleepTimer.State.EndOfSong
+        sleepFade = 1f
+        applyVolume()
+        if (state !is SleepTimer.State.At) return
+        sleepJob = scope.launch(Dispatchers.Main) {
+            delay((state.endsAt - System.currentTimeMillis() - FADE_MS).coerceAtLeast(0))
+            val steps = 20
+            for (i in 1..steps) {
+                sleepFade = 1f - i.toFloat() / steps
+                applyVolume()
+                delay(FADE_MS / steps)
+            }
+            player.pause()
+            sleepFade = 1f
+            applyVolume()
+            SleepTimer.cancel()
+        }
+    }
+
+    private fun isOnline(): Boolean = runCatching {
+        connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }.getOrDefault(true)
 
     private fun syncPosition() {
         val item = player.currentMediaItem
@@ -210,6 +327,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(positionTicker)
+        handler.removeCallbacks(retryCurrent)
+        runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
         scope.cancel()
         sabrSessions.closeAll()
         session?.run {
@@ -222,6 +341,8 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         private const val CACHE_BYTES = 512L * 1024 * 1024
+        private const val FADE_MS = 10_000L
+        private val RETRY_DELAYS_MS = longArrayOf(500, 2_000, 5_000)
         private var cache: SimpleCache? = null
 
         /** SimpleCache exige una única instancia por carpeta en todo el proceso. */

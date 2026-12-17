@@ -1,5 +1,7 @@
 package com.aura.music.ui
 
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+
 import com.aura.music.player.DownloadItem
 
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -77,6 +79,16 @@ fun SongMenu(song: Song, vm: MainViewModel, onRemoveFromPlaylist: (() -> Unit)? 
             Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_options), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.queue_play_next)) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
+                onClick = { open = false; vm.playNext(song) },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.queue_add)) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null) },
+                onClick = { open = false; vm.addToQueue(song) },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(if (isFavorite) R.string.remove_favorite else R.string.add_favorite)) },
                 leadingIcon = {

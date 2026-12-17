@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
             val downloads by vm.downloads.collectAsStateWithLifecycle()
             val lyricsOpen by vm.lyricsOpen.collectAsStateWithLifecycle()
             val lyrics by vm.lyrics.collectAsStateWithLifecycle()
+            val collection by vm.collection.collectAsStateWithLifecycle()
             var expandedSaved by rememberSaveable { mutableStateOf(false) }
             val sheet = rememberPlayerSheetState(expandedSaved) { expandedSaved = it }
             var tab by rememberSaveable { mutableStateOf(Tab.Home) }
@@ -118,6 +119,13 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
+                        // Álbum o playlist de YouTube abierta: por encima de la pestaña actual.
+                        var lastCollection by remember { mutableStateOf(collection) }
+                        if (collection != null) lastCollection = collection
+                        OverlaySlot(visible = collection != null) {
+                            lastCollection?.let { CollectionScreen(vm, it, hasSong, onBack = vm::closeCollection) }
+                        }
+
                         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
 
                         MiniPlayerSlot(
@@ -131,10 +139,11 @@ class MainActivity : ComponentActivity() {
                     }
 
                     NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                        NavItem(tab == Tab.Home, Icons.Rounded.Home, stringResource(R.string.tab_home)) { tab = Tab.Home }
-                        NavItem(tab == Tab.Search, Icons.Rounded.Search, stringResource(R.string.tab_search)) { tab = Tab.Search }
+                        NavItem(tab == Tab.Home, Icons.Rounded.Home, stringResource(R.string.tab_home)) { vm.closeCollection(); tab = Tab.Home }
+                        NavItem(tab == Tab.Search, Icons.Rounded.Search, stringResource(R.string.tab_search)) { vm.closeCollection(); tab = Tab.Search }
                         NavItem(tab == Tab.Library, Icons.Rounded.LibraryMusic, stringResource(R.string.tab_library)) {
                             // Tocar Biblioteca estando en ella vuelve a la lista principal.
+                            vm.closeCollection()
                             if (tab == Tab.Library) openPlaylist = -1L
                             tab = Tab.Library
                         }
@@ -167,6 +176,7 @@ class MainActivity : ComponentActivity() {
                         onToggleLyrics = vm::toggleLyrics,
                         onRetryLyrics = vm::retryLyrics,
                         onCollapse = sheet::collapse,
+                        vm = vm,
                     )
                     }
                 }
@@ -180,6 +190,7 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = !expanded && tab == Tab.Library && openPlaylist != -1L) { openPlaylist = -1L }
                 // Atrás desde Buscar o Biblioteca vuelve a Inicio; desde Inicio sale de la app.
                 BackHandler(enabled = !expanded && tab != Tab.Home && !(tab == Tab.Library && openPlaylist != -1L)) { tab = Tab.Home }
+                BackHandler(enabled = !expanded && collection != null) { vm.closeCollection() }
 
                 // Inicio de sesión de YouTube Music: por encima de todo (y su "atrás" manda).
                 val loginOpen by vm.loginOpen.collectAsStateWithLifecycle()
@@ -206,6 +217,14 @@ private fun androidx.compose.foundation.layout.RowScope.NavItem(
         selectedTextColor = MaterialTheme.colorScheme.primary,
     ),
 )
+
+@androidx.compose.runtime.Composable
+private fun OverlaySlot(visible: Boolean, content: @androidx.compose.runtime.Composable () -> Unit) =
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInHorizontally(auraSpring()) { it },
+        exit = slideOutHorizontally(auraSpring()) { it },
+    ) { content() }
 
 // Fuera de cualquier Column/Row: así se usa el AnimatedVisibility general y no el de ColumnScope.
 @androidx.compose.runtime.Composable

@@ -1,5 +1,19 @@
 package com.aura.music.ui
 
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Switch
+import androidx.media3.common.Player
+import com.aura.music.player.SleepTimer
+
 import com.aura.music.player.DownloadItem
 
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -148,8 +162,15 @@ fun FullPlayer(
     onToggleLyrics: () -> Unit,
     onRetryLyrics: () -> Unit,
     onCollapse: () -> Unit,
+    vm: MainViewModel,
 ) {
     val song = state.song ?: return
+    var queueOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var sleepOpen by remember { mutableStateOf(false) }
+    val sleep by vm.sleepTimer.collectAsStateWithLifecycle()
+    val normalize by vm.normalize.collectAsStateWithLifecycle()
+    val sleepLeft = rememberSleepMinutesLeft(sleep)
     val accent = MaterialTheme.colorScheme.primary
     // La portada "respira": se encoge un poco en pausa, como un disco que se detiene.
     val artScale by animateFloatAsState(if (state.isPlaying) 1f else 0.88f, spring(dampingRatio = 0.6f), label = "art")
@@ -179,18 +200,49 @@ fun FullPlayer(
         ) {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onCollapse) { Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(32.dp)) }
-                Text(
-                    stringResource(R.string.now_playing).uppercase(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.7f),
-                    modifier = Modifier.weight(1f),
-                    textAlign = TextAlign.Center,
-                )
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        stringResource(R.string.now_playing).uppercase(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.7f),
+                        textAlign = TextAlign.Center,
+                    )
+                    // Temporizador activo: se ve de un vistazo cuánto falta.
+                    val sleepText = when {
+                        sleepLeft != null -> stringResource(R.string.sleep_badge, sleepLeft)
+                        sleep == SleepTimer.State.EndOfSong -> stringResource(R.string.sleep_badge_end)
+                        else -> null
+                    }
+                    if (sleepText != null) {
+                        Text(sleepText, style = MaterialTheme.typography.labelSmall, color = accent, modifier = Modifier.clickable { sleepOpen = true })
+                    }
+                }
+                IconButton(onClick = { queueOpen = true }) {
+                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.queue_title), tint = Color.White.copy(alpha = 0.8f))
+                }
                 IconButton(onClick = onToggleLyrics) {
                     Icon(
                         Icons.Rounded.Lyrics, stringResource(R.string.lyrics),
                         tint = if (lyricsOpen) accent else Color.White.copy(alpha = 0.8f),
                     )
+                }
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_options), tint = Color.White.copy(alpha = 0.8f))
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.sleep_title)) },
+                            leadingIcon = { Icon(Icons.Rounded.Bedtime, null, tint = if (sleep != SleepTimer.State.Off) accent else LocalContentColor.current) },
+                            onClick = { menuOpen = false; sleepOpen = true },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.normalize)) },
+                            leadingIcon = { Icon(Icons.Rounded.Tune, null) },
+                            trailingIcon = { Switch(checked = normalize, onCheckedChange = null) },
+                            onClick = { vm.setNormalize(!normalize) },
+                        )
+                    }
                 }
             }
 
@@ -244,6 +296,12 @@ fun FullPlayer(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                IconButton(onClick = player::toggleShuffle) {
+                    Icon(
+                        Icons.Rounded.Shuffle, stringResource(R.string.shuffle),
+                        tint = if (state.shuffle) accent else Color.White.copy(alpha = 0.6f),
+                    )
+                }
                 IconButton(onClick = { player.previous() }, Modifier.size(64.dp)) {
                     Icon(Icons.Rounded.SkipPrevious, null, Modifier.size(40.dp))
                 }
@@ -256,9 +314,27 @@ fun FullPlayer(
                 IconButton(onClick = { player.next() }, Modifier.size(64.dp), enabled = state.hasNext) {
                     Icon(Icons.Rounded.SkipNext, null, Modifier.size(40.dp))
                 }
+                IconButton(onClick = { player.cycleRepeat() }) {
+                    Icon(
+                        if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        stringResource(R.string.repeat),
+                        tint = if (state.repeatMode != Player.REPEAT_MODE_OFF) accent else Color.White.copy(alpha = 0.6f),
+                    )
+                }
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (queueOpen) QueueSheet(player, onDismiss = { queueOpen = false })
+    if (sleepOpen) {
+        SleepTimerDialog(
+            sleep,
+            onStart = vm::startSleepTimer,
+            onEndOfSong = vm::sleepAtEndOfSong,
+            onCancel = vm::cancelSleepTimer,
+            onDismiss = { sleepOpen = false },
+        )
     }
 }
 
@@ -303,8 +379,10 @@ private fun SwipeableArtwork(state: PlayerUiState, player: PlayerConnection, art
                 onDragStopped = { velocity ->
                     val x = offset.value
                     when {
-                        (x < -widthPx * 0.3f || velocity < -1500f) && latest.hasNext -> change(forward = true)
-                        x > widthPx * 0.3f || velocity > 1500f -> change(forward = false)
+                        // Un toque o roce leve no cambia de canción: hace falta arrastrar de verdad
+                        // (un tercio del ancho) o un deslizamiento rápido y con recorrido.
+                        (x < -widthPx * 0.35f || (velocity < -2500f && x < -widthPx * 0.12f)) && latest.hasNext -> change(forward = true)
+                        x > widthPx * 0.35f || (velocity > 2500f && x > widthPx * 0.12f) -> change(forward = false)
                         else -> scope.launch { offset.animateTo(0f, auraSpring(), initialVelocity = velocity) }
                     }
                 },
