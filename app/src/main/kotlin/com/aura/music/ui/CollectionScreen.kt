@@ -43,7 +43,7 @@ fun CollectionScreen(vm: MainViewModel, view: CollectionView, bottomInset: Boole
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) }
         }
-        LazyColumn(contentPadding = PaddingValues(bottom = if (bottomInset) 112.dp else 24.dp)) {
+        LazyColumn(contentPadding = PaddingValues(bottom = bottomContentPadding(bottomInset))) {
             item {
                 Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     PlaylistCover(null, view.thumbnailUrl ?: songs?.firstOrNull()?.artworkUrl, 180)

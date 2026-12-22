@@ -77,7 +77,7 @@ fun LibraryScreen(vm: MainViewModel, bottomInset: Boolean, onOpenPlaylist: (Long
     var sectionName by rememberSaveable { mutableStateOf(LibrarySection.Favorites.name) }
     val section = LibrarySection.entries.firstOrNull { it.name == sectionName } ?: LibrarySection.Playlists
     fun select(s: LibrarySection) { sectionName = s.name }
-    val bottom = PaddingValues(bottom = if (bottomInset) 112.dp else 24.dp)
+    val bottom = PaddingValues(bottom = bottomContentPadding(bottomInset))
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Text(
@@ -283,7 +283,7 @@ fun PlaylistScreen(vm: MainViewModel, playlistId: Long, bottomInset: Boolean, on
             }
         }
 
-        LazyColumn(contentPadding = PaddingValues(bottom = if (bottomInset) 112.dp else 24.dp)) {
+        LazyColumn(contentPadding = PaddingValues(bottom = bottomContentPadding(bottomInset))) {
             item {
                 Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     PlaylistCover(null, list.firstOrNull()?.artworkUrl, 180)

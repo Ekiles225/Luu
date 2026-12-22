@@ -104,7 +104,7 @@ fun SearchScreen(vm: MainViewModel, bottomInset: Boolean) {
                         Hint(stringResource(R.string.no_results))
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(bottom = if (bottomInset) 112.dp else 24.dp),
+                            contentPadding = PaddingValues(bottom = bottomContentPadding(bottomInset)),
                         ) {
                             if (s.albums.isNotEmpty()) {
                                 item(key = "albums") {

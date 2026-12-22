@@ -103,7 +103,7 @@ fun HomeScreen(vm: MainViewModel, bottomInset: Boolean) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
-            contentPadding = PaddingValues(bottom = if (bottomInset) 112.dp else 24.dp),
+            contentPadding = PaddingValues(bottom = bottomContentPadding(bottomInset)),
         ) {
             item(key = "header") {
                 Text(

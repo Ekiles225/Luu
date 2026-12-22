@@ -25,8 +25,20 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
@@ -35,9 +47,6 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -92,8 +101,11 @@ class MainActivity : ComponentActivity() {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                 sheet.heightPx = constraints.maxHeight.toFloat()
                 val progress = sheet.progress.value.coerceIn(0f, 1f)
-                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                val glassBackdrop = rememberGlassBackdrop()
+                CompositionLocalProvider(LocalGlassBackdrop provides glassBackdrop) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    // Todo el contenido pasa por debajo de la barra y el mini reproductor de vidrio.
+                    Box(Modifier.fillMaxSize().glassBackdropSource(glassBackdrop)) {
                         AnimatedContent(
                             targetState = Triple(tab, openPlaylist, Unit),
                             transitionSpec = {
@@ -126,28 +138,31 @@ class MainActivity : ComponentActivity() {
                             lastCollection?.let { CollectionScreen(vm, it, hasSong, onBack = vm::closeCollection) }
                         }
 
-                        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                    }
 
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
+                        SnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
                         MiniPlayerSlot(
                             visible = hasSong,
                             // Se desvanece y sube un poco mientras se abre el reproductor completo.
-                            modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer {
+                            modifier = Modifier.graphicsLayer {
                                 alpha = (1f - progress * 2.5f).coerceIn(0f, 1f)
                                 translationY = -progress * 120f
                             }.sheetDrag(sheet),
                         ) { MiniPlayer(playerState, vm.player, onExpand = sheet::expand) }
-                    }
 
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                        NavItem(tab == Tab.Home, Icons.Rounded.Home, stringResource(R.string.tab_home)) { vm.closeCollection(); tab = Tab.Home }
-                        NavItem(tab == Tab.Search, Icons.Rounded.Search, stringResource(R.string.tab_search)) { vm.closeCollection(); tab = Tab.Search }
-                        NavItem(tab == Tab.Library, Icons.Rounded.LibraryMusic, stringResource(R.string.tab_library)) {
-                            // Tocar Biblioteca estando en ella vuelve a la lista principal.
-                            vm.closeCollection()
-                            if (tab == Tab.Library) openPlaylist = -1L
-                            tab = Tab.Library
+                        GlassNavBar {
+                            NavItem(tab == Tab.Home, Icons.Rounded.Home, stringResource(R.string.tab_home)) { vm.closeCollection(); tab = Tab.Home }
+                            NavItem(tab == Tab.Search, Icons.Rounded.Search, stringResource(R.string.tab_search)) { vm.closeCollection(); tab = Tab.Search }
+                            NavItem(tab == Tab.Library, Icons.Rounded.LibraryMusic, stringResource(R.string.tab_library)) {
+                                // Tocar Biblioteca estando en ella vuelve a la lista principal.
+                                vm.closeCollection()
+                                if (tab == Tab.Library) openPlaylist = -1L
+                                tab = Tab.Library
+                            }
                         }
                     }
+                }
                 }
 
                 // Reproductor completo: se desliza desde abajo siguiendo al dedo.
@@ -200,23 +215,41 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** Barra de pestañas flotante de vidrio líquido. */
+@androidx.compose.runtime.Composable
+private fun GlassNavBar(content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.RowScope.() -> Unit) =
+    Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
+    // Píldora compacta, centrada y solo con iconos.
+    Row(
+        Modifier.height(NavBarHeight)
+            .liquidGlass(NavBarHeight / 2)
+            .padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+    }
+
 @androidx.compose.runtime.Composable
 private fun androidx.compose.foundation.layout.RowScope.NavItem(
     selected: Boolean,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     onClick: () -> Unit,
-) = NavigationBarItem(
-    selected = selected,
-    onClick = onClick,
-    icon = { Icon(icon, null) },
-    label = { Text(label) },
-    colors = NavigationBarItemDefaults.colors(
-        selectedIconColor = Color.Black,
-        indicatorColor = MaterialTheme.colorScheme.primary,
-        selectedTextColor = MaterialTheme.colorScheme.primary,
-    ),
-)
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val pill by animateColorAsState(if (selected) accent.copy(alpha = 0.22f) else Color.Transparent, label = "pill")
+    val tint by animateColorAsState(if (selected) accent else Color.White.copy(alpha = 0.75f), label = "tint")
+    Box(
+        Modifier.width(64.dp).fillMaxHeight()
+            .clip(RoundedCornerShape(50))
+            .background(pill)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Sin texto: el nombre queda para TalkBack.
+        Icon(icon, label, tint = tint, modifier = Modifier.size(26.dp))
+    }
+}
 
 @androidx.compose.runtime.Composable
 private fun OverlaySlot(visible: Boolean, content: @androidx.compose.runtime.Composable () -> Unit) =

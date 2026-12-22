@@ -110,12 +110,12 @@ import com.aura.music.player.PlayerUiState
 @Composable
 fun MiniPlayer(state: PlayerUiState, player: PlayerConnection, onExpand: () -> Unit) {
     val song = state.song ?: return
+    // Vidrio líquido, a juego con la barra de pestañas que tiene debajo.
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 6.dp,
-        shadowElevation = 12.dp,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clickable(onClick = onExpand),
+        shape = RoundedCornerShape(24.dp),
+        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+            .liquidGlass(24.dp, veil = 0.65f).clickable(onClick = onExpand),
     ) {
         val position by player.position.collectAsStateWithLifecycle()
         Column {
