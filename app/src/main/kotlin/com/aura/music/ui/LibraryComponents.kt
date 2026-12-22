@@ -33,8 +33,6 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -78,18 +76,18 @@ fun SongMenu(song: Song, vm: MainViewModel, onRemoveFromPlaylist: (() -> Unit)? 
         IconButton(onClick = { open = true }) {
             Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_options), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
+        LuuMenu(expanded = open, onDismissRequest = { open = false }) {
+            LuuMenuItem(
                 text = { Text(stringResource(R.string.queue_play_next)) },
                 leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
                 onClick = { open = false; vm.playNext(song) },
             )
-            DropdownMenuItem(
+            LuuMenuItem(
                 text = { Text(stringResource(R.string.queue_add)) },
                 leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null) },
                 onClick = { open = false; vm.addToQueue(song) },
             )
-            DropdownMenuItem(
+            LuuMenuItem(
                 text = { Text(stringResource(if (isFavorite) R.string.remove_favorite else R.string.add_favorite)) },
                 leadingIcon = {
                     Icon(
@@ -99,26 +97,26 @@ fun SongMenu(song: Song, vm: MainViewModel, onRemoveFromPlaylist: (() -> Unit)? 
                 },
                 onClick = { open = false; vm.toggleFavorite(song) },
             )
-            DropdownMenuItem(
+            LuuMenuItem(
                 text = { Text(stringResource(R.string.add_to_playlist)) },
                 leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
                 onClick = { open = false; vm.requestAddToPlaylist(song) },
             )
             if (download == null || download.state == DownloadItem.State.Failed) {
-                DropdownMenuItem(
+                LuuMenuItem(
                     text = { Text(stringResource(R.string.download)) },
                     leadingIcon = { Icon(Icons.Rounded.Download, null) },
                     onClick = { open = false; vm.download(listOf(song)) },
                 )
             } else {
-                DropdownMenuItem(
+                LuuMenuItem(
                     text = { Text(stringResource(R.string.download_remove)) },
                     leadingIcon = { Icon(Icons.Rounded.DownloadDone, null, tint = MaterialTheme.colorScheme.primary) },
                     onClick = { open = false; vm.removeDownload(song.videoId) },
                 )
             }
             if (onRemoveFromPlaylist != null) {
-                DropdownMenuItem(
+                LuuMenuItem(
                     text = { Text(stringResource(R.string.remove_from_playlist)) },
                     leadingIcon = { Icon(Icons.Rounded.RemoveCircleOutline, null) },
                     onClick = { open = false; onRemoveFromPlaylist() },

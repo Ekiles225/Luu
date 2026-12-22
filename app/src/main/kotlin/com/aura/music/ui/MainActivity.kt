@@ -10,6 +10,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -151,7 +161,7 @@ class MainActivity : ComponentActivity() {
                             }.sheetDrag(sheet),
                         ) { MiniPlayer(playerState, vm.player, onExpand = sheet::expand) }
 
-                        GlassNavBar {
+                        GlassNavBar(selected = tab.ordinal) {
                             NavItem(tab == Tab.Home, Icons.Rounded.Home, stringResource(R.string.tab_home)) { vm.closeCollection(); tab = Tab.Home }
                             NavItem(tab == Tab.Search, Icons.Rounded.Search, stringResource(R.string.tab_search)) { vm.closeCollection(); tab = Tab.Search }
                             NavItem(tab == Tab.Library, Icons.Rounded.LibraryMusic, stringResource(R.string.tab_library)) {
@@ -215,19 +225,66 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Barra de pestañas flotante de vidrio líquido. */
+/** Barra de pestañas flotante de vidrio líquido, con la píldora que fluye entre pestañas. */
 @androidx.compose.runtime.Composable
-private fun GlassNavBar(content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.RowScope.() -> Unit) =
+private fun GlassNavBar(selected: Int, content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.RowScope.() -> Unit) =
     Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
     // Píldora compacta, centrada y solo con iconos.
-    Row(
+    Box(
         Modifier.height(NavBarHeight)
             .liquidGlass(NavBarHeight / 2)
             .padding(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
+    ) {
+        LiquidPill(selected, Modifier.matchParentSize())
+        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically, content = content)
     }
+    }
+
+private val NavItemWidth = 64.dp
+
+/**
+ * Indicador "líquido": cada borde de la píldora sigue su propio resorte. El borde que va
+ * delante es rápido y el de atrás se queda arrastrando, así la píldora se estira hacia la
+ * pestaña nueva y luego se recoge; mientras está estirada se aplana un poco, como una gota.
+ */
+@androidx.compose.runtime.Composable
+private fun LiquidPill(selected: Int, modifier: Modifier) {
+    val accent = MaterialTheme.colorScheme.primary
+    // Bordes medidos en anchos de pestaña.
+    val start = remember { Animatable(selected.toFloat()) }
+    val end = remember { Animatable(selected + 1f) }
+    LaunchedEffect(selected) {
+        val forward = selected > start.value
+        val lead = spring<Float>(dampingRatio = 0.62f, stiffness = 650f)
+        val trail = spring<Float>(dampingRatio = 0.78f, stiffness = 180f)
+        launch { start.animateTo(selected.toFloat(), if (forward) trail else lead) }
+        launch { end.animateTo(selected + 1f, if (forward) lead else trail) }
+    }
+    Canvas(modifier) {
+        val item = NavItemWidth.toPx()
+        var x0 = start.value * item
+        var x1 = end.value * item
+        // Los rebotes nunca la dejan más estrecha que un 70 % de la pestaña.
+        val minW = item * 0.7f
+        if (x1 - x0 < minW) { val c = (x0 + x1) / 2; x0 = c - minW / 2; x1 = c + minW / 2 }
+        val stretch = ((x1 - x0) / item - 1f).coerceAtLeast(0f)
+        val h = size.height / (1f + 0.32f * stretch)
+        val top = (size.height - h) / 2
+        val r = CornerRadius(h / 2)
+        val topLeft = Offset(x0, top)
+        val pillSize = Size(x1 - x0, h)
+        drawRoundRect(accent.copy(alpha = 0.24f), topLeft, pillSize, r)
+        // Brillo de vidrio: más claro arriba, como luz sobre una gota.
+        drawRoundRect(
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent), startY = top, endY = top + h),
+            topLeft, pillSize, r,
+        )
+        drawRoundRect(
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f), Color.White.copy(alpha = 0.06f)), startY = top, endY = top + h),
+            topLeft, pillSize, r, style = Stroke(1.dp.toPx()),
+        )
+    }
+}
 
 @androidx.compose.runtime.Composable
 private fun androidx.compose.foundation.layout.RowScope.NavItem(
@@ -237,17 +294,21 @@ private fun androidx.compose.foundation.layout.RowScope.NavItem(
     onClick: () -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    val pill by animateColorAsState(if (selected) accent.copy(alpha = 0.22f) else Color.Transparent, label = "pill")
     val tint by animateColorAsState(if (selected) accent else Color.White.copy(alpha = 0.75f), label = "tint")
+    // El icono elegido "salta" un poco al llegar la píldora.
+    val scale by animateFloatAsState(
+        if (selected) 1.12f else 1f,
+        spring(dampingRatio = 0.45f, stiffness = 400f),
+        label = "scale",
+    )
     Box(
-        Modifier.width(64.dp).fillMaxHeight()
+        Modifier.width(NavItemWidth).fillMaxHeight()
             .clip(RoundedCornerShape(50))
-            .background(pill)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         // Sin texto: el nombre queda para TalkBack.
-        Icon(icon, label, tint = tint, modifier = Modifier.size(26.dp))
+        Icon(icon, label, tint = tint, modifier = Modifier.size(26.dp).graphicsLayer { scaleX = scale; scaleY = scale })
     }
 }
 

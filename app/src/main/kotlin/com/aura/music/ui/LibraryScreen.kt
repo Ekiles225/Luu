@@ -1,5 +1,6 @@
 package com.aura.music.ui
 
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.rounded.Download
 
 import androidx.compose.material3.FilledTonalIconButton
@@ -36,8 +37,6 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -170,26 +169,31 @@ fun LazyListScope.songItems(
 
 @Composable
 fun PlayButtons(onPlay: () -> Unit, onShuffle: () -> Unit, onDownload: (() -> Unit)? = null) {
+    // Botones de una sola línea aunque la letra del teléfono sea grande: menos relleno lateral,
+    // icono más chico y el texto se recorta con "…" en vez de partirse en dos renglones.
+    val pad = PaddingValues(horizontal = 12.dp)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Button(
-            onClick = onPlay, modifier = Modifier.weight(1f),
+            onClick = onPlay, modifier = Modifier.weight(1f).height(44.dp),
+            contentPadding = pad,
             colors = ButtonDefaults.buttonColors(contentColor = Color.Black),
         ) {
-            Icon(Icons.Rounded.PlayArrow, null)
+            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.play_all))
+            Text(stringResource(R.string.play_all), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
-        FilledTonalButton(onClick = onShuffle, modifier = Modifier.weight(1f)) {
-            Icon(Icons.Rounded.Shuffle, null)
+        FilledTonalButton(onClick = onShuffle, modifier = Modifier.weight(1f).height(44.dp), contentPadding = pad) {
+            Icon(Icons.Rounded.Shuffle, null, Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.shuffle))
+            Text(stringResource(R.string.shuffle), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
         if (onDownload != null) {
-            FilledTonalIconButton(onClick = onDownload) {
-                Icon(Icons.Rounded.Download, stringResource(R.string.download_all))
+            FilledTonalIconButton(onClick = onDownload, modifier = Modifier.size(44.dp)) {
+                Icon(Icons.Rounded.Download, stringResource(R.string.download_all), Modifier.size(22.dp))
             }
         }
     }
@@ -268,13 +272,13 @@ fun PlaylistScreen(vm: MainViewModel, playlistId: Long, bottomInset: Boolean, on
             Spacer(Modifier.weight(1f))
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_options)) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
+                LuuMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    LuuMenuItem(
                         text = { Text(stringResource(R.string.rename)) },
                         leadingIcon = { Icon(Icons.Rounded.Edit, null) },
                         onClick = { menu = false; renaming = true },
                     )
-                    DropdownMenuItem(
+                    LuuMenuItem(
                         text = { Text(stringResource(R.string.delete)) },
                         leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null) },
                         onClick = { menu = false; deleting = true },

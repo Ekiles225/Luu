@@ -10,9 +10,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 
 import androidx.compose.material.icons.rounded.Download
 
-import androidx.compose.material3.DropdownMenuItem
 
-import androidx.compose.material3.DropdownMenu
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -248,8 +246,8 @@ fun Card(
     var menu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     Box {
-    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-        DropdownMenuItem(
+    LuuMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        LuuMenuItem(
             text = { Text(stringResource(R.string.download)) },
             leadingIcon = { Icon(Icons.Rounded.Download, null) },
             onClick = { menu = false; onDownload?.invoke() },

@@ -56,6 +56,7 @@
 | 😴 **Temporizador para dormir** | La música se apaga sola (con fundido) a los minutos que elijas o al terminar la canción |
 | 🔊 **Volumen igualado** | Las canciones demasiado fuertes se bajan al mismo nivel que las demás |
 | 🫧 **Vidrio esmerilado** | La barra de pestañas flota sobre tu música y, con el mini reproductor, deja ver desenfocadas las portadas que pasan por detrás |
+| 👻 **Reproductor con vida** | El botón de pausa es el fantasmita de Luu y flota mientras suena, la línea de tiempo ondula como un gusanito y el corazón estalla en puntitos al darle me gusta |
 | 👆 **Gestos** | Desliza el reproductor arriba y abajo, y la portada a los lados para cambiar de canción |
 | 🌙 **Ligera** | ~4 MB, arranque en menos de medio segundo y caché de lo que ya escuchaste |
 | 🎧 **En segundo plano** | Sigue sonando con la pantalla apagada; controles en la notificación y en los auriculares. Si se corta el internet, sigue sola al volver |

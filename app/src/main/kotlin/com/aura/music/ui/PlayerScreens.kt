@@ -7,8 +7,6 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Switch
 import androidx.media3.common.Player
@@ -230,13 +228,13 @@ fun FullPlayer(
                     IconButton(onClick = { menuOpen = true }) {
                         Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_options), tint = Color.White.copy(alpha = 0.8f))
                     }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
+                    LuuMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        LuuMenuItem(
                             text = { Text(stringResource(R.string.sleep_title)) },
                             leadingIcon = { Icon(Icons.Rounded.Bedtime, null, tint = if (sleep != SleepTimer.State.Off) accent else LocalContentColor.current) },
                             onClick = { menuOpen = false; sleepOpen = true },
                         )
-                        DropdownMenuItem(
+                        LuuMenuItem(
                             text = { Text(stringResource(R.string.normalize)) },
                             leadingIcon = { Icon(Icons.Rounded.Tune, null) },
                             trailingIcon = { Switch(checked = normalize, onCheckedChange = null) },
@@ -275,17 +273,12 @@ fun FullPlayer(
                 IconButton(onClick = onAddToPlaylist) {
                     Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.add_to_playlist))
                 }
-                // El corazón "late" al marcarlo.
-                val heartScale by animateFloatAsState(if (isFavorite) 1.15f else 1f, spring(dampingRatio = 0.35f), label = "heart")
-                val haptics = LocalHapticFeedback.current
-                IconButton(onClick = { haptics.performHapticFeedback(HapticFeedbackType.Confirm); onToggleFavorite() }) {
-                    Icon(
-                        if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        stringResource(if (isFavorite) R.string.remove_favorite else R.string.add_favorite),
-                        tint = if (isFavorite) accent else Color.White,
-                        modifier = Modifier.size(28.dp).scale(heartScale),
-                    )
-                }
+                // El corazón salta y suelta un estallido de puntitos al marcarlo.
+                FavoriteButton(
+                    isFavorite, accent,
+                    stringResource(if (isFavorite) R.string.remove_favorite else R.string.add_favorite),
+                    onToggle = onToggleFavorite,
+                )
             }
 
             Spacer(Modifier.height(20.dp))
@@ -302,18 +295,9 @@ fun FullPlayer(
                         tint = if (state.shuffle) accent else Color.White.copy(alpha = 0.6f),
                     )
                 }
-                IconButton(onClick = { player.previous() }, Modifier.size(64.dp)) {
-                    Icon(Icons.Rounded.SkipPrevious, null, Modifier.size(40.dp))
-                }
-                Box(
-                    Modifier.size(84.dp).clip(CircleShape).background(Color.White).pressClickable(onClick = player::togglePlay),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    PlayPauseIcon(state, size = 84, tint = Color.Black, onClick = player::togglePlay)
-                }
-                IconButton(onClick = { player.next() }, Modifier.size(64.dp), enabled = state.hasNext) {
-                    Icon(Icons.Rounded.SkipNext, null, Modifier.size(40.dp))
-                }
+                SkipButton(forward = false, enabled = true, onClick = { player.previous() })
+                GhostPlayButton(state, accent, onClick = player::togglePlay)
+                SkipButton(forward = true, enabled = state.hasNext, onClick = { player.next() })
                 IconButton(onClick = { player.cycleRepeat() }) {
                     Icon(
                         if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
@@ -416,18 +400,14 @@ private fun SeekBar(state: PlayerUiState, player: PlayerConnection) {
     val position by player.position.collectAsStateWithLifecycle()
     val fraction = dragging ?: (position.ms.toFloat() / duration).coerceIn(0f, 1f)
 
-    Slider(
-        value = fraction,
-        onValueChange = { dragging = it },
-        onValueChangeFinished = {
+    WavySeekBar(
+        fraction = fraction,
+        playing = state.isPlaying,
+        onSeeking = { dragging = it },
+        onSeekFinished = {
             dragging?.let { player.seekTo((it * duration).toLong()) }
             dragging = null
         },
-        colors = SliderDefaults.colors(
-            thumbColor = Color.White,
-            activeTrackColor = Color.White,
-            inactiveTrackColor = Color.White.copy(alpha = 0.2f),
-        ),
     )
     Row(Modifier.fillMaxWidth()) {
         Text(formatTime((fraction * duration).toLong()), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.6f))
