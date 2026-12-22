@@ -1,5 +1,6 @@
 package com.aura.music.ui
 
+import kotlinx.coroutines.flow.mapLatest
 import com.aura.music.player.DownloadItem
 
 import kotlinx.coroutines.coroutineScope
@@ -279,6 +280,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun removeDownload(videoId: String) = downloadsEngine.remove(videoId)
+
+    /**
+     * Canciones de Recientes que de verdad suenan sin internet: descargadas, o con el audio
+     * completo todavía en la caché. Se recalcula al cambiar la lista, las descargas o la canción
+     * que suena (la anterior pudo terminar de guardarse).
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val offlineRecent: StateFlow<Set<String>> = kotlinx.coroutines.flow.combine(
+        library.recent,
+        downloads,
+        player.state.map { it.song?.videoId }.distinctUntilChanged(),
+    ) { recent, done, _ -> recent to done }
+        .mapLatest { (recent, done) ->
+            withContext(Dispatchers.IO) {
+                val cache = com.aura.music.player.PlaybackService.audioCache(app)
+                recent.mapNotNullTo(HashSet()) { song ->
+                    val id = song.videoId
+                    val offline = done[id]?.state == DownloadItem.State.Done || runCatching {
+                        val length = androidx.media3.datasource.cache.ContentMetadata.getContentLength(cache.getContentMetadata(id))
+                        length > 0 && cache.isCached(id, 0, length)
+                    }.getOrDefault(false)
+                    id.takeIf { offline }
+                }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
     fun removeAllDownloads() = downloadsEngine.removeAll()
 
     /** Descarga un álbum o playlist entera: se pide su lista de canciones y se encolan todas. */
@@ -478,8 +505,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (shuffle) player.playQueue(songs.shuffled(), original = songs) else player.playQueue(songs, startIndex)
     }
 
+    /**
+     * Al marcar favorita, la canción se descarga sola para tenerla sin conexión. Quitarla de
+     * favoritos no borra la descarga (eso se hace desde Descargas, sin sorpresas).
+     */
     fun toggleFavorite(song: Song) = viewModelScope.launch {
         val added = library.toggleFavorite(song)
+        if (added) {
+            val state = downloads.value[song.videoId]?.state
+            if (state == null || state == DownloadItem.State.Failed) {
+                downloadsEngine.download(listOf(song))
+                return@launch notify(R.string.added_to_favorites_downloading)
+            }
+        }
         notify(if (added) R.string.added_to_favorites else R.string.removed_from_favorites)
     }
 

@@ -48,6 +48,8 @@
     <string name="added_to_playlist">Añadida a %1$s</string>
     <string name="already_in_playlist">Ya estaba en %1$s</string>
     <string name="added_to_favorites">Añadida a favoritos</string>
+    <string name="added_to_favorites_downloading">Añadida a favoritos · descargando para escucharla sin conexión</string>
+    <string name="available_offline">Disponible sin conexión</string>
     <string name="removed_from_favorites">Quitada de favoritos</string>
     <plurals name="song_count">
         <item quantity="one">%d canción</item>

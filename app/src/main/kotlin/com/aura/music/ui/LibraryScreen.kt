@@ -112,7 +112,8 @@ fun LibraryScreen(vm: MainViewModel, bottomInset: Boolean, onOpenPlaylist: (Long
                 }
                 LibrarySection.Recent -> {
                     var confirm by remember { mutableStateOf(false) }
-                    SongList(vm, vm.recent, R.string.recent_empty, bottom) {
+                    val offline by vm.offlineRecent.collectAsStateWithLifecycle()
+                    SongList(vm, vm.recent, R.string.recent_empty, bottom, offline = offline) {
                         Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.End) {
                             TextButton(onClick = { confirm = true }) { Text(stringResource(R.string.clear_history)) }
                         }
@@ -138,6 +139,7 @@ private fun SongList(
     source: kotlinx.coroutines.flow.StateFlow<List<Song>?>,
     emptyText: Int,
     padding: PaddingValues,
+    offline: Set<String> = emptySet(),
     header: @Composable (List<Song>) -> Unit,
 ) {
     val songs by source.collectAsStateWithLifecycle()
@@ -146,7 +148,7 @@ private fun SongList(
     if (list.isEmpty()) return EmptyHint(stringResource(emptyText))
     LazyColumn(contentPadding = padding) {
         item { header(list) }
-        songItems(list, playing.song?.videoId, vm)
+        songItems(list, playing.song?.videoId, vm, offline = offline)
     }
 }
 
@@ -155,11 +157,13 @@ fun LazyListScope.songItems(
     currentId: String?,
     vm: MainViewModel,
     onRemove: ((Song) -> Unit)? = null,
+    offline: Set<String> = emptySet(),
 ) {
     itemsIndexed(songs, key = { _, s -> s.videoId }) { index, song ->
         SongRow(
             song,
             isCurrent = song.videoId == currentId,
+            offline = song.videoId in offline,
             onClick = { vm.playList(songs, index) },
             modifier = Modifier.animateItem(),
             trailing = { SongMenu(song, vm, onRemove?.let { { it(song) } }) },

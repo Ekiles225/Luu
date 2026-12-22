@@ -1,5 +1,6 @@
 package com.aura.music.ui
 
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.foundation.lazy.LazyRow
 
 import androidx.compose.animation.Crossfade
@@ -160,6 +161,7 @@ fun SongRow(
     isCurrent: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    offline: Boolean = false,
     trailing: @Composable () -> Unit = {},
 ) {
     Row(
@@ -184,12 +186,22 @@ fun SongRow(
                 color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                listOfNotNull(song.artist.ifBlank { null }, song.durationText).joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Marca de "suena sin internet" (descargada o completa en la caché).
+                if (offline) {
+                    Icon(
+                        Icons.Rounded.OfflinePin, stringResource(R.string.available_offline),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(end = 4.dp).size(16.dp),
+                    )
+                }
+                Text(
+                    listOfNotNull(song.artist.ifBlank { null }, song.durationText).joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (isCurrent) Icon(Icons.Rounded.GraphicEq, null, tint = MaterialTheme.colorScheme.primary)
         trailing()
