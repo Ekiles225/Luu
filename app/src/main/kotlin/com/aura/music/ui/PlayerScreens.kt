@@ -1,5 +1,13 @@
 package com.aura.music.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import com.aura.music.data.MusicLink
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.ui.unit.lerp
+import androidx.compose.runtime.State
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.MoreVert
@@ -106,34 +114,44 @@ import com.aura.music.player.PlayerConnection
 import com.aura.music.player.PlayerUiState
 
 @Composable
-fun MiniPlayer(state: PlayerUiState, player: PlayerConnection, onExpand: () -> Unit) {
+fun MiniPlayer(state: PlayerUiState, player: PlayerConnection, collapse: State<Float>, onExpand: () -> Unit) {
     val song = state.song ?: return
+    // 1 = encogido junto a la barra: carátula más chica, sin artista ni botón de siguiente.
+    val c = collapse.value.coerceIn(0f, 1f)
+    val radius = lerp(24.dp, DockCompactHeight / 2, c)
     // Vidrio líquido, a juego con la barra de pestañas que tiene debajo.
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(radius),
         color = Color.Transparent,
-        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
-            .liquidGlass(24.dp, veil = 0.65f).clickable(onClick = onExpand),
+        modifier = Modifier.fillMaxWidth()
+            .liquidGlass(radius, veil = 0.52f).clickable(onClick = onExpand),
     ) {
         val position by player.position.collectAsStateWithLifecycle()
         Column {
-            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(horizontal = lerp(10.dp, 12.dp, c), vertical = lerp(10.dp, 2.dp, c)), verticalAlignment = Alignment.CenterVertically) {
                 AsyncImage(
                     model = song.thumbnailUrl,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)),
+                    modifier = Modifier.size(lerp(48.dp, 36.dp, c)).clip(RoundedCornerShape(lerp(12.dp, 10.dp, c))),
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(song.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         song.artist, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        // Más claro que en las listas: el vidrio puede tener una portada clara detrás.
+                        color = Color.White.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.shrinkAway(c),
                     )
                 }
                 PlayPauseIcon(state, size = 44, onClick = player::togglePlay)
-                IconButton(onClick = { player.next() }, enabled = state.hasNext) { Icon(Icons.Rounded.SkipNext, null) }
+                if (c < 0.99f) {
+                    IconButton(
+                        onClick = { player.next() }, enabled = state.hasNext && c < 0.5f,
+                        modifier = Modifier.shrinkAway(c, horizontal = true),
+                    ) { Icon(Icons.Rounded.SkipNext, null) }
+                }
             }
             LinearProgressIndicator(
                 progress = { if (state.durationMs > 0) position.ms.toFloat() / state.durationMs else 0f },
@@ -167,7 +185,10 @@ fun FullPlayer(
     var menuOpen by remember { mutableStateOf(false) }
     var sleepOpen by remember { mutableStateOf(false) }
     val sleep by vm.sleepTimer.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val normalize by vm.normalize.collectAsStateWithLifecycle()
+    // Mientras se ve la canción se averigua quién canta: al tocar el nombre, su página abre al momento.
+    LaunchedEffect(song.videoId) { vm.warmArtistPage(song) }
     val sleepLeft = rememberSleepMinutesLeft(sleep)
     val accent = MaterialTheme.colorScheme.primary
     // La portada "respira": se encoge un poco en pausa, como un disco que se detiene.
@@ -240,6 +261,21 @@ fun FullPlayer(
                             trailingIcon = { Switch(checked = normalize, onCheckedChange = null) },
                             onClick = { vm.setNormalize(!normalize) },
                         )
+                        LuuMenuItem(
+                            text = { Text(stringResource(R.string.go_to_artist)) },
+                            leadingIcon = { Icon(Icons.Rounded.Person, null) },
+                            onClick = { menuOpen = false; onCollapse(); vm.openArtistOf(song) },
+                        )
+                        LuuMenuItem(
+                            text = { Text(stringResource(R.string.share)) },
+                            leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                            onClick = { menuOpen = false; context.shareText("${song.title} · ${song.artist}\n${MusicLink.of(song)}") },
+                        )
+                        LuuMenuItem(
+                            text = { Text(stringResource(R.string.report_title)) },
+                            leadingIcon = { Icon(Icons.Rounded.BugReport, null) },
+                            onClick = { menuOpen = false; vm.openReport() },
+                        )
                     }
                 }
             }
@@ -263,7 +299,13 @@ fun FullPlayer(
                 Column(Modifier.weight(1f)) {
                     Text(song.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(4.dp))
-                    Text(song.artist, style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.65f), maxLines = 1)
+                    Text(
+                        song.artist, style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.65f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = stringResource(R.string.go_to_artist)) {
+                            onCollapse(); vm.openArtistOf(song)
+                        },
+                    )
                     if (state.hasError) {
                         Spacer(Modifier.height(8.dp))
                         Text(stringResource(R.string.playback_error), color = MaterialTheme.colorScheme.error)

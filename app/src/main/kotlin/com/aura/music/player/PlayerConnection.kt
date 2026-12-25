@@ -1,5 +1,6 @@
 package com.aura.music.player
 
+import kotlinx.coroutines.CompletableDeferred
 import android.content.ComponentName
 import android.content.Context
 import android.os.SystemClock
@@ -56,6 +57,10 @@ class PlayerConnection(context: Context, private val scope: CoroutineScope) {
     val queue: StateFlow<QueueState> = _queue.asStateFlow()
 
     private var controller: MediaController? = null
+    private val connected = CompletableDeferred<Unit>()
+
+    /** Espera a que el reproductor esté listo (al abrir la app desde un enlace aún no lo está). */
+    suspend fun awaitReady() = connected.await()
 
     /**
      * Aleatorio "a mano": al activarlo se barajan las canciones que faltan (la actual sigue
@@ -70,6 +75,7 @@ class PlayerConnection(context: Context, private val scope: CoroutineScope) {
             val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
             val c = MediaController.Builder(context, token).buildAsync().await()
             controller = c
+            connected.complete(Unit)
             c.addListener(object : Player.Listener {
                 override fun onEvents(player: Player, events: Player.Events) = sync(player)
                 override fun onPlayerError(error: PlaybackException) = _state.update { it.copy(hasError = true) }

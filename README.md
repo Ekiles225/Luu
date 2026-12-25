@@ -45,7 +45,9 @@
 
 | | |
 |---|---|
-| 🎵 **Todo YouTube Music** | Busca cualquier canción, o un cantante y sus álbumes, y sigue con su radio automática |
+| 🎵 **Todo YouTube Music** | Busca cualquier canción, artista o álbum, con sugerencias mientras escribes, y sigue con su radio automática |
+| 🧑‍🎤 **Página del artista** | Toca su nombre y mira lo más escuchado, sus álbumes, sencillos, videos y artistas parecidos |
+| 🔗 **Compartir** | Manda canciones, álbumes y artistas por donde quieras, y abre en Luu los enlaces de YouTube Music |
 | 🏠 **Inicio** | Las recomendaciones de YouTube Music y un mix **Para ti** propio, que aprende de lo que escuchas y de lo que saltas |
 | 🎤 **Letras sincronizadas** | Siguen la canción línea a línea; toca una línea para saltar a ese momento |
 | 📥 **Sin conexión** | Descarga canciones, álbumes y playlists y escúchalos sin internet |
@@ -57,6 +59,7 @@
 | 🔊 **Volumen igualado** | Las canciones demasiado fuertes se bajan al mismo nivel que las demás |
 | 🫧 **Vidrio esmerilado** | La barra de pestañas flota sobre tu música y, con el mini reproductor, deja ver desenfocadas las portadas que pasan por detrás |
 | 👻 **Reproductor con vida** | El botón de pausa es el fantasmita de Luu y flota mientras suena, la línea de tiempo ondula como un gusanito y el corazón estalla en puntitos al darle me gusta |
+| 💃 **Fantasmita bailarín** | En Inicio baila al ritmo de lo que suena y actúa cada frase del saludo |
 | 👆 **Gestos** | Desliza el reproductor arriba y abajo, y la portada a los lados para cambiar de canción |
 | 🌙 **Ligera** | ~4 MB, arranque en menos de medio segundo y caché de lo que ya escuchaste |
 | 🎧 **En segundo plano** | Sigue sonando con la pantalla apagada; controles en la notificación y en los auriculares. Si se corta el internet, sigue sola al volver |
@@ -68,6 +71,10 @@
 **¿Cómo descargo música?** Toca ⋮ en una canción → *Descargar*, o mantén pulsado un álbum o playlist en Inicio. Lo tienes todo en *Biblioteca → Descargas*, y suena en modo avión.
 
 **¿Necesito cuenta de Google?** No. Iniciar sesión es opcional y solo sirve para ver tu biblioteca de YouTube Music. Luu nunca ve tu contraseña: la escribes en la página de Google.
+
+**¿Cómo abro en Luu los enlaces de YouTube Music?** Comparte el enlace y elige Luu, o pégalo en la búsqueda. Para que se abran con solo tocarlos, actívalo una vez en *Ajustes → Aplicaciones → Luu → Abrir de forma predeterminada*.
+
+**Algo falla, ¿cómo aviso?** Toca el insecto en *Biblioteca*. Ves todo lo que se incluye y lo mandas tú por donde quieras: Luu no envía nada sola.
 
 **¿Está en Play Store?** No. Se descarga desde aquí, desde [Releases](https://github.com/Ekiles225/Luu/releases).
 

@@ -1,5 +1,7 @@
 package com.aura.music.data
 
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.cipher.PlayerConfigRepository
 import com.metrolist.innertubex.cipher.RemotePlayerConfigStore
@@ -177,6 +179,135 @@ class YouTubeMusic(
             .mapNotNull(::parseAlbumItem)
             .distinctBy { it.playlistId }
     }
+
+    /** Artistas que coinciden con la búsqueda. */
+    suspend fun searchArtists(query: String): List<ArtistRef> {
+        val body = catalog.search(YouTubeClient.WEB_REMIX, query = query, params = FILTER_ARTISTS).bodyAsText()
+        return findAll(json.parseToJsonElement(body), "musicResponsiveListItemRenderer").mapNotNull { item ->
+            fun column(i: Int) = item.arr("flexColumns")?.getOrNull(i)
+                ?.obj("musicResponsiveListItemFlexColumnRenderer")?.obj("text")?.arr("runs")?.joinRuns()
+            ArtistRef(
+                id = item.obj("navigationEndpoint")?.artistId() ?: return@mapNotNull null,
+                name = column(0) ?: return@mapNotNull null,
+                subtitle = column(1).orEmpty().substringAfter(" • "),
+                thumbnailUrl = item.obj("thumbnail")?.obj("musicThumbnailRenderer")?.obj("thumbnail")?.bestThumbnail(),
+            )
+        }.distinctBy { it.id }
+    }
+
+    /** Lo que YouTube Music propone para completar [input]. */
+    suspend fun suggestions(input: String): List<String> {
+        val body = catalog.getSearchSuggestions(YouTubeClient.WEB_REMIX, input, loggedIn).bodyAsText()
+        val root = json.parseToJsonElement(body)
+        return (findAll(root, "searchSuggestionRenderer") + findAll(root, "historySuggestionRenderer"))
+            .mapNotNull { it.obj("suggestion")?.arr("runs")?.joinRuns() }
+            .distinct()
+    }
+
+    /** Página de un artista, con hasta diez discos por fila; el resto, con [completeArtist]. */
+    suspend fun artist(id: String): ArtistPage {
+        ensureVisitorData()
+        val root = json.parseToJsonElement(
+            catalog.browse(YouTubeClient.WEB_REMIX, browseId = id, setLogin = loggedIn).bodyAsText(),
+        )
+        val header = root.obj("header")?.let {
+            it.obj("musicImmersiveHeaderRenderer") ?: it.obj("musicVisualHeaderRenderer") ?: it.obj("musicHeaderRenderer")
+        } ?: error("Página de artista sin cabecera")
+        // La primera lista (no carrusel) son sus canciones más escuchadas.
+        val top = findAll(root, "musicShelfRenderer").firstOrNull()
+        val shelves = findAll(root, "musicCarouselShelfRenderer")
+        // Cada carrusel y, si hay más discos de los diez que trae, dónde pedir la discografía completa.
+        val rows = shelves.mapNotNull { shelf ->
+            val section = parseShelf(shelf) ?: return@mapNotNull null
+            section to shelf.obj("header")?.let { findAll(it, "browseEndpoint") }
+                ?.firstOrNull { it.str("browseId").orEmpty().startsWith("MPAD") }
+        }
+        return ArtistPage(
+            name = header.obj("title")?.arr("runs")?.joinRuns() ?: error("Artista sin nombre"),
+            subtitle = header.obj("monthlyListenerCount")?.arr("runs")?.joinRuns().orEmpty(),
+            photoUrl = (header.obj("thumbnail") ?: header.obj("foregroundThumbnail"))
+                ?.obj("musicThumbnailRenderer")?.obj("thumbnail")?.bestThumbnail(),
+            topSongs = top?.let { findAll(it, "musicResponsiveListItemRenderer") }.orEmpty()
+                .mapNotNull(::parseListItem).distinctBy { it.videoId },
+            topPlaylistId = top?.obj("bottomEndpoint")?.obj("browseEndpoint")?.str("browseId")
+                ?.takeIf { it.startsWith("VL") }?.removePrefix("VL"),
+            sections = rows.map { it.first },
+            related = shelves.flatMap { findAll(it, "musicTwoRowItemRenderer") }.mapNotNull { item ->
+                ArtistRef(
+                    id = item.obj("navigationEndpoint")?.artistId() ?: return@mapNotNull null,
+                    name = item.obj("title")?.arr("runs")?.joinRuns() ?: return@mapNotNull null,
+                    subtitle = item.obj("subtitle")?.arr("runs")?.joinRuns().orEmpty(),
+                    thumbnailUrl = item.obj("thumbnailRenderer")?.obj("musicThumbnailRenderer")?.obj("thumbnail")?.bestThumbnail(),
+                )
+            }.distinctBy { it.id },
+            more = rows.mapIndexedNotNull { i, (_, link) ->
+                link?.str("browseId")?.let { i to (it to link.str("params")) }
+            }.toMap(),
+        )
+    }
+
+    /** La misma página con las discografías completas. */
+    suspend fun completeArtist(page: ArtistPage): ArtistPage = coroutineScope {
+        val full = page.more.mapValues { (_, link) ->
+            async {
+                runCatching { discography(link.first, link.second) }
+                    .onFailure { if (it is CancellationException) throw it }.getOrNull().orEmpty()
+            }
+        }.mapValues { it.value.await() }
+        page.copy(
+            sections = page.sections.mapIndexed { i, section ->
+                full[i]?.takeIf { it.size > section.items.size }?.let { section.copy(items = it) } ?: section
+            },
+            more = emptyMap(),
+        )
+    }
+
+    private suspend fun discography(browseId: String, params: String?): List<HomeItem> {
+        val body = catalog.browse(
+            YouTubeClient.WEB_REMIX, browseId = browseId, params = params, setLogin = loggedIn,
+        ).bodyAsText()
+        return findAll(json.parseToJsonElement(body), "musicTwoRowItemRenderer").mapNotNull(::parseTwoRowItem).distinctBy { it.key }
+    }
+
+    /** Fila de la canción dentro de su propia radio: trae el título y los artistas con su página. */
+    private suspend fun panelItem(videoId: String): JsonObject? {
+        val body = catalog.next(YouTubeClient.WEB_REMIX, videoId = videoId, playlistId = "RDAMVM$videoId").bodyAsText()
+        return findAll(json.parseToJsonElement(body), "playlistPanelVideoRenderer").firstOrNull { it.str("videoId") == videoId }
+    }
+
+    /** Quiénes cantan una canción, cada uno con su página. */
+    suspend fun artistsOf(videoId: String): List<ArtistRef> =
+        panelItem(videoId)?.obj("longBylineText")?.arr("runs").orEmpty().mapNotNull { run ->
+            val id = run.obj("navigationEndpoint")?.artistId() ?: return@mapNotNull null
+            ArtistRef(id, run.str("text") ?: return@mapNotNull null)
+        }.distinctBy { it.id }
+
+    /** Datos de una canción de la que solo se tiene el enlace. */
+    suspend fun song(videoId: String): Song? = panelItem(videoId)?.let(::parsePanelItem)
+
+    /** Título y portada de una playlist o álbum del que solo se tiene el enlace. */
+    suspend fun collectionInfo(playlistId: String): HomeItem.Collection? {
+        ensureVisitorData()
+        val root = json.parseToJsonElement(
+            catalog.browse(YouTubeClient.WEB_REMIX, browseId = "VL$playlistId", setLogin = loggedIn).bodyAsText(),
+        )
+        val header = (findAll(root, "musicResponsiveHeaderRenderer") + findAll(root, "musicDetailHeaderRenderer")).firstOrNull()
+        if (header == null) {
+            // Los álbumes no traen cabecera aquí: su nombre viene en la cola que arma YouTube.
+            val queue = json.parseToJsonElement(catalog.next(YouTubeClient.WEB_REMIX, videoId = null, playlistId = playlistId).bodyAsText())
+            val first = findAll(queue, "playlistPanelVideoRenderer").firstNotNullOfOrNull(::parsePanelItem) ?: return null
+            val title = findAll(queue, "musicQueueHeaderRenderer").firstNotNullOfOrNull { it.obj("subtitle")?.arr("runs")?.joinRuns() }
+            return HomeItem.Collection(playlistId, title ?: first.title, first.artist, first.thumbnailUrl)
+        }
+        return HomeItem.Collection(
+            playlistId, header.obj("title")?.arr("runs")?.joinRuns() ?: return null,
+            header.obj("subtitle")?.arr("runs")?.joinRuns().orEmpty(),
+            header.obj("thumbnail")?.let { findAll(it, "thumbnail") }?.firstOrNull()?.bestThumbnail(),
+        )
+    }
+
+    private fun JsonObject.artistId(): String? =
+        obj("browseEndpoint")?.str("browseId")?.takeIf { it.startsWith("UC") }
 
     private fun parseAlbumItem(item: JsonObject): HomeItem.Collection? {
         val playlistId = findAll(item.obj("overlay") ?: return null, "watchPlaylistEndpoint")
@@ -411,6 +542,8 @@ class YouTubeMusic(
         const val FILTER_SONGS = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
         /** Mismo parámetro, para "solo álbumes" (incluye sencillos y EPs). */
         const val FILTER_ALBUMS = "EgWKAQIYAWoKEAkQBRAKEAMQBA%3D%3D"
+        /** Y para "solo artistas". */
+        const val FILTER_ARTISTS = "EgWKAQIgAWoKEAkQBRAKEAMQBA%3D%3D"
         const val MAX_ATTEMPTS = 2
         const val MAX_LIST_PAGES = 30
         val SONG_LIST_KEYS = listOf(

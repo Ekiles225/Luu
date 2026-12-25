@@ -1,6 +1,26 @@
 package com.aura.music.ui
 
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.DisposableEffect
+import android.content.Intent
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.scaleIn
+import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.runtime.State
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.clickable
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
@@ -76,8 +96,26 @@ import com.aura.music.ui.theme.AuraTheme
 
 private enum class Tab { Home, Search, Library }
 
+/** Lo que se ve: una pestaña o, dentro de Biblioteca, el detalle de una playlist (si no, -1). */
+private data class Screen(val tab: Tab, val playlistId: Long)
+
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openFrom(intent)
+    }
+
+    /** Enlace abierto con Luu, o texto que otra app le comparte. */
+    private fun openFrom(intent: Intent) {
+        val text = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.dataString
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            else -> null
+        } ?: return
+        vm.openLink(text)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -87,6 +125,9 @@ class MainActivity : ComponentActivity() {
                 .launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
+        // Al girar la pantalla o volver desde Recientes no se abre otra vez el mismo enlace.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) openFrom(intent)
+
         setContent {
             val accent by vm.accent.collectAsStateWithLifecycle()
             val playerState by vm.player.state.collectAsStateWithLifecycle()
@@ -94,7 +135,7 @@ class MainActivity : ComponentActivity() {
             val downloads by vm.downloads.collectAsStateWithLifecycle()
             val lyricsOpen by vm.lyricsOpen.collectAsStateWithLifecycle()
             val lyrics by vm.lyrics.collectAsStateWithLifecycle()
-            val collection by vm.collection.collectAsStateWithLifecycle()
+            val pages by vm.pages.collectAsStateWithLifecycle()
             var expandedSaved by rememberSaveable { mutableStateOf(false) }
             val sheet = rememberPlayerSheetState(expandedSaved) { expandedSaved = it }
             var tab by rememberSaveable { mutableStateOf(Tab.Home) }
@@ -107,80 +148,136 @@ class MainActivity : ComponentActivity() {
                 vm.messages.collect { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(it) }
             }
 
+            LaunchedEffect(Unit) { vm.expandPlayer.collect { sheet.expand() } }
+
             AuraTheme(accent) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                 sheet.heightPx = constraints.maxHeight.toFloat()
-                val progress = sheet.progress.value.coerceIn(0f, 1f)
+                // El avance de la hoja se lee solo al dibujar; aquí, solo cuando cambia de estado.
+                val playerShown by remember { derivedStateOf { sheet.progress.value > 0f } }
+                val playerCovers by remember { derivedStateOf { sheet.progress.value >= 1f } }
+                val tabStates = rememberSaveableStateHolder()
                 val glassBackdrop = rememberGlassBackdrop()
-                CompositionLocalProvider(LocalGlassBackdrop provides glassBackdrop) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                val dock = rememberDockState()
+                val dockCollapse = dock.animatedCollapse()
+                // Una pantalla nueva siempre empieza con la barra completa.
+                LaunchedEffect(tab, openPlaylist, pages.lastOrNull()?.uid) { dock.expand() }
+                val tabsUncovered = remember { { !playerCovers && pages.isEmpty() } }
+                CompositionLocalProvider(LocalGlassBackdrop provides glassBackdrop, LocalTabsUncovered provides tabsUncovered) {
+                Box(
+                    Modifier.fillMaxSize()
+                        // Con el reproductor completo encima no se dibuja nada de esto (ni su desenfoque).
+                        .drawWithContent { if (!playerCovers) drawContent() }
+                        // Al subir el reproductor, la app se aleja como una tarjeta.
+                        .graphicsLayer {
+                            val p = sheet.progress.value.coerceIn(0f, 1f)
+                            scaleX = 1f - 0.07f * p
+                            scaleY = scaleX
+                            if (p > 0f) {
+                                shape = RoundedCornerShape(28.dp)
+                                clip = true
+                            }
+                        }
+                        .drawWithContent {
+                            drawContent()
+                            val p = sheet.progress.value.coerceIn(0f, 1f)
+                            if (p > 0f) drawRect(Color.Black, alpha = 0.4f * p)
+                        }
+                        .background(MaterialTheme.colorScheme.background),
+                ) {
                     // Todo el contenido pasa por debajo de la barra y el mini reproductor de vidrio.
-                    Box(Modifier.fillMaxSize().glassBackdropSource(glassBackdrop)) {
+                    Box(Modifier.fillMaxSize().nestedScroll(dock).glassBackdropSource(glassBackdrop)) {
+                        // La pantalla de debajo se corre y se oscurece mientras entra el álbum, con el
+                        // mismo muelle. Solo se transforma la capa: no se vuelve a medir ni componer.
+                        val covered = animateFloatAsState(
+                            if (pages.isNotEmpty()) 1f else 0f, pushSpring(0.0005f), label = "covered",
+                        )
+                        val hidden by remember { derivedStateOf { covered.value >= 1f } }
                         AnimatedContent(
-                            targetState = Triple(tab, openPlaylist, Unit),
+                            targetState = Screen(tab, if (tab == Tab.Library) openPlaylist else -1L),
+                            modifier = Modifier
+                                .drawWithContent { if (!hidden) drawContent() } // tapada del todo: no se dibuja
+                                .graphicsLayer { translationX = -size.width * PUSH_PARALLAX * covered.value }
+                                // Un velo encima cuesta menos que hacer translúcida toda la pantalla.
+                                .drawWithContent {
+                                    drawContent()
+                                    val c = covered.value.coerceIn(0f, 1f)
+                                    if (c > 0f) drawRect(Color.Black, alpha = (1f - PUSH_DIM) * c)
+                                },
                             transitionSpec = {
-                                val intoDetail = targetState.second != -1L && initialState.second == -1L
-                                val outOfDetail = targetState.second == -1L && initialState.second != -1L
-                                // Entre pestañas: un leve desplazamiento hacia el lado de la pestaña elegida.
-                                val dir = targetState.first.ordinal.compareTo(initialState.first.ordinal)
-                                when {
-                                    intoDetail -> slideInHorizontally(auraSpring()) { it } togetherWith fadeOut(tween(200))
-                                    outOfDetail -> fadeIn(tween(250)) togetherWith slideOutHorizontally(auraSpring()) { it }
-                                    dir != 0 -> (fadeIn(tween(220, delayMillis = 60)) + slideInHorizontally(auraSpring()) { it / 10 * dir }) togetherWith
-                                        (fadeOut(tween(120)) + slideOutHorizontally(auraSpring()) { -it / 10 * dir })
-                                    else -> fadeIn() togetherWith fadeOut()
+                                val transform = when {
+                                    // Entre pestañas: fundido corto, sin recorrido.
+                                    targetState.tab != initialState.tab ->
+                                        (fadeIn(tween(200)) + scaleIn(tween(240), initialScale = 0.98f)) togetherWith fadeOut(tween(110))
+                                    // Abrir: entra desde la derecha y la anterior se queda atrás.
+                                    targetState.playlistId != -1L ->
+                                        slideInHorizontally(pushSpring(IntOffset.VisibilityThreshold)) { it } togetherWith
+                                            (slideOutHorizontally(pushSpring(IntOffset.VisibilityThreshold)) { -(it * PUSH_PARALLAX).toInt() } +
+                                                fadeOut(pushSpring(), targetAlpha = PUSH_DIM))
+                                    // Volver: el mismo camino al revés.
+                                    else ->
+                                        (slideInHorizontally(pushSpring(IntOffset.VisibilityThreshold)) { -(it * PUSH_PARALLAX).toInt() } +
+                                            fadeIn(pushSpring(), initialAlpha = PUSH_DIM)) togetherWith
+                                            slideOutHorizontally(pushSpring(IntOffset.VisibilityThreshold)) { it }
                                 }
+                                // El detalle siempre va por encima de la lista, al entrar y al salir.
+                                transform.apply { targetContentZIndex = if (targetState.playlistId != -1L) 1f else 0f }
                             },
                             label = "screens",
-                        ) { (t, playlistId) ->
-                            when {
-                                t == Tab.Home -> HomeScreen(vm, bottomInset = hasSong)
-                                t == Tab.Search -> SearchScreen(vm, bottomInset = hasSong)
-                                playlistId != -1L -> PlaylistScreen(vm, playlistId, hasSong, onBack = { openPlaylist = -1L })
-                                else -> LibraryScreen(vm, hasSong, onOpenPlaylist = { openPlaylist = it })
+                        ) { screen ->
+                            if (screen.playlistId != -1L) {
+                                PlaylistScreen(vm, screen.playlistId, hasSong, onBack = { openPlaylist = -1L })
+                            } else {
+                                // Cada pestaña recuerda dónde la dejaste (posición de la lista, sección…).
+                                tabStates.SaveableStateProvider(screen.tab.name) {
+                                    when (screen.tab) {
+                                        Tab.Home -> HomeScreen(vm, bottomInset = hasSong)
+                                        Tab.Search -> SearchScreen(vm, bottomInset = hasSong)
+                                        Tab.Library -> LibraryScreen(vm, hasSong, onOpenPlaylist = { openPlaylist = it })
+                                    }
+                                }
                             }
                         }
 
-                        // Álbum o playlist de YouTube abierta: por encima de la pestaña actual.
-                        var lastCollection by remember { mutableStateOf(collection) }
-                        if (collection != null) lastCollection = collection
-                        OverlaySlot(visible = collection != null) {
-                            lastCollection?.let { CollectionScreen(vm, it, hasSong, onBack = vm::closeCollection) }
-                        }
-
+                        // Artistas, álbumes y playlists de YouTube: por encima de la pestaña actual.
+                        PageStack(vm, pages, hasSong)
                     }
 
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
                         SnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
+                        BottomDock(dockCollapse, mini = {
                         MiniPlayerSlot(
                             visible = hasSong,
                             // Se desvanece y sube un poco mientras se abre el reproductor completo.
                             modifier = Modifier.graphicsLayer {
+                                val progress = sheet.progress.value
                                 alpha = (1f - progress * 2.5f).coerceIn(0f, 1f)
                                 translationY = -progress * 120f
                             }.sheetDrag(sheet),
-                        ) { MiniPlayer(playerState, vm.player, onExpand = sheet::expand) }
-
-                        GlassNavBar(selected = tab.ordinal) {
-                            NavItem(tab == Tab.Home, Icons.Rounded.Home, stringResource(R.string.tab_home)) { vm.closeCollection(); tab = Tab.Home }
-                            NavItem(tab == Tab.Search, Icons.Rounded.Search, stringResource(R.string.tab_search)) { vm.closeCollection(); tab = Tab.Search }
+                        ) { MiniPlayer(playerState, vm.player, dockCollapse, onExpand = sheet::expand) }
+                        }, nav = {
+                        GlassNavBar(selected = tab.ordinal, dockCollapse, compact = dock.compact, onExpand = dock::expand) {
+                            NavItem(tab == Tab.Home, Icons.Rounded.Home, stringResource(R.string.tab_home)) { vm.closeAllPages(); tab = Tab.Home }
+                            NavItem(tab == Tab.Search, Icons.Rounded.Search, stringResource(R.string.tab_search)) { vm.closeAllPages(); tab = Tab.Search }
                             NavItem(tab == Tab.Library, Icons.Rounded.LibraryMusic, stringResource(R.string.tab_library)) {
                                 // Tocar Biblioteca estando en ella vuelve a la lista principal.
-                                vm.closeCollection()
+                                vm.closeAllPages()
                                 if (tab == Tab.Library) openPlaylist = -1L
                                 tab = Tab.Library
                             }
                         }
+                        })
                     }
                 }
                 }
 
                 // Reproductor completo: se desliza desde abajo siguiendo al dedo.
-                if (hasSong && progress > 0f) {
-                    val corner = (28.dp * (1f - progress)).coerceAtLeast(0.dp)
+                if (hasSong && playerShown) {
                     Box(
                         Modifier.fillMaxSize()
                             .graphicsLayer {
+                                val progress = sheet.progress.value.coerceIn(0f, 1f)
+                                val corner = 28.dp * (1f - progress)
                                 translationY = (1f - progress) * size.height
                                 shape = RoundedCornerShape(topStart = corner, topEnd = corner)
                                 clip = true
@@ -209,36 +306,121 @@ class MainActivity : ComponentActivity() {
 
                 AddToPlaylistDialog(vm)
                 UpdateDialog(vm)
+                ArtistChoiceDialog(vm)
+                ReportDialog(vm)
 
                 val expanded = sheet.isExpanded
                 BackHandler(enabled = expanded) { sheet.collapse() }
                 BackHandler(enabled = !expanded && tab == Tab.Library && openPlaylist != -1L) { openPlaylist = -1L }
                 // Atrás desde Buscar o Biblioteca vuelve a Inicio; desde Inicio sale de la app.
                 BackHandler(enabled = !expanded && tab != Tab.Home && !(tab == Tab.Library && openPlaylist != -1L)) { tab = Tab.Home }
-                BackHandler(enabled = !expanded && collection != null) { vm.closeCollection() }
+                BackHandler(enabled = !expanded && pages.isNotEmpty()) { vm.closePage() }
 
                 // Inicio de sesión de YouTube Music: por encima de todo (y su "atrás" manda).
                 val loginOpen by vm.loginOpen.collectAsStateWithLifecycle()
-                if (loginOpen) LoginScreen(onDone = vm::onLoggedIn, onClose = vm::closeLogin)
+                ModalSlot(visible = loginOpen) { LoginScreen(onDone = vm::onLoggedIn, onClose = vm::closeLogin) }
             }
         }
     }
 }
 
-/** Barra de pestañas flotante de vidrio líquido, con la píldora que fluye entre pestañas. */
+/** Una página de la pila: [away] va de 1 (fuera, a la derecha) a 0 (en su sitio). */
+private class PageEntry(page: DetailPage) {
+    val uid = page.uid
+    var page by mutableStateOf(page)
+    var leaving by mutableStateOf(false)
+    val away = Animatable(1f)
+}
+
+/**
+ * Pila de páginas: cada una entra desde la derecha sobre la anterior y sale por el mismo lado. La
+ * de debajo sigue viva, solo que sin dibujarse: al volver ya está hecha y la animación no se corta.
+ */
 @androidx.compose.runtime.Composable
-private fun GlassNavBar(selected: Int, content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.RowScope.() -> Unit) =
-    Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
-    // Píldora compacta, centrada y solo con iconos.
-    Box(
-        Modifier.height(NavBarHeight)
-            .liquidGlass(NavBarHeight / 2)
-            .padding(6.dp),
-    ) {
-        LiquidPill(selected, Modifier.matchParentSize())
-        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically, content = content)
+private fun PageStack(vm: MainViewModel, pages: List<DetailPage>, hasSong: Boolean) {
+    val entries = remember { mutableStateListOf<PageEntry>() }
+    val states = rememberSaveableStateHolder()
+    LaunchedEffect(pages) {
+        entries.forEach { entry ->
+            val page = pages.find { it.uid == entry.uid }
+            if (page != null) entry.page = page else entry.leaving = true
+        }
+        pages.forEach { page -> if (entries.none { it.uid == page.uid }) entries += PageEntry(page) }
     }
+    // De las que quedan muy abajo solo se guarda por dónde ibas.
+    val firstAlive = entries.size - 3
+    entries.forEachIndexed { i, entry ->
+        key(entry.uid) {
+            LaunchedEffect(entry.leaving) {
+                entry.away.animateTo(if (entry.leaving) 1f else 0f, pushSpring(0.0005f))
+                if (entry.leaving) {
+                    entries.remove(entry)
+                    states.removeState(entry.uid)
+                }
+            }
+            if (i >= firstAlive) {
+                val above = entries.getOrNull(i + 1)
+                Box(
+                    Modifier.fillMaxSize()
+                        // Todo se lee al dibujar: moverla no vuelve a componer ni a medir nada.
+                        .drawWithContent { if (above == null || above.away.value > 0f) drawContent() }
+                        .graphicsLayer {
+                            val covered = if (above == null) 0f else 1f - above.away.value
+                            translationX = size.width * (entry.away.value - PUSH_PARALLAX * covered)
+                        }
+                        .drawWithContent {
+                            drawContent()
+                            val covered = if (above == null) 0f else 1f - above.away.value
+                            if (covered > 0f) drawRect(Color.Black, alpha = ((1f - PUSH_DIM) * covered).coerceIn(0f, 1f))
+                        }
+                        .pointerInput(Unit) {}, // los toques no pasan a la página de debajo
+                ) {
+                    states.SaveableStateProvider(entry.uid) {
+                        when (val page = entry.page) {
+                            is ArtistView -> ArtistScreen(vm, page, hasSong, onBack = vm::closePage)
+                            is CollectionView -> CollectionScreen(vm, page, hasSong, onBack = vm::closePage)
+                        }
+                    }
+                }
+            }
+        }
     }
+}
+
+/**
+ * Barra de pestañas flotante de vidrio líquido, con la píldora que fluye entre pestañas. Encogida
+ * queda en un círculo con el icono de la pestaña actual; tocarlo la devuelve a su tamaño.
+ */
+@androidx.compose.runtime.Composable
+private fun GlassNavBar(
+    selected: Int,
+    collapse: State<Float>,
+    compact: Boolean,
+    onExpand: () -> Unit,
+    content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    val c = collapse.value.coerceIn(0f, 1f)
+    val inner = NavItemWidth * Tab.entries.size
+    val height = lerp(NavBarHeight, DockCompactHeight, c)
+    val width = lerp(inner + 12.dp, DockCompactHeight, c)
+    Box(Modifier.size(width, height).liquidGlass(height / 2)) {
+        // Las pestañas conservan su tamaño y se corren hasta dejar la elegida en el centro del círculo.
+        val shift = lerp(6.dp, DockCompactHeight / 2 - NavItemWidth * (selected + 0.5f), c)
+        Box(
+            Modifier.wrapContentWidth(Alignment.Start, unbounded = true)
+                .offset { IntOffset(shift.roundToPx(), 0) }
+                .width(inner).fillMaxHeight().padding(vertical = 6.dp)
+                .then(if (compact) Modifier.clearAndSetSemantics {} else Modifier),
+        ) {
+            LiquidPill(selected, Modifier.matchParentSize().graphicsLayer { alpha = 1f - c })
+            Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically, content = content)
+        }
+        if (compact) {
+            val label = stringResource(R.string.show_tabs)
+            Box(Modifier.matchParentSize().clickable(onClickLabel = label, role = Role.Button, onClick = onExpand).semantics { contentDescription = label })
+        }
+    }
+}
 
 private val NavItemWidth = 64.dp
 
@@ -312,12 +494,13 @@ private fun androidx.compose.foundation.layout.RowScope.NavItem(
     }
 }
 
+/** Pantalla modal: sube desde abajo y baja al cerrarse. */
 @androidx.compose.runtime.Composable
-private fun OverlaySlot(visible: Boolean, content: @androidx.compose.runtime.Composable () -> Unit) =
+private fun ModalSlot(visible: Boolean, content: @androidx.compose.runtime.Composable () -> Unit) =
     AnimatedVisibility(
         visible = visible,
-        enter = slideInHorizontally(auraSpring()) { it },
-        exit = slideOutHorizontally(auraSpring()) { it },
+        enter = slideInVertically(pushSpring(IntOffset.VisibilityThreshold)) { it },
+        exit = slideOutVertically(pushSpring(IntOffset.VisibilityThreshold)) { it },
     ) { content() }
 
 // Fuera de cualquier Column/Row: así se usa el AnimatedVisibility general y no el de ColumnScope.

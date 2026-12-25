@@ -24,6 +24,16 @@ import kotlin.math.abs
 /** Muelle común a todas las animaciones del reproductor: rápido y sin rebote exagerado. */
 fun <T> auraSpring() = spring<T>(dampingRatio = 0.86f, stiffness = 420f)
 
+/** Muelle de abrir y cerrar pantallas, como en iPhone: arranca rápido y se posa sin rebotar. */
+fun <T> pushSpring(visibilityThreshold: T? = null) =
+    spring(dampingRatio = 1f, stiffness = 340f, visibilityThreshold = visibilityThreshold)
+
+/** Cuánto se corre hacia la izquierda la pantalla que queda debajo al abrir otra encima. */
+const val PUSH_PARALLAX = 0.28f
+
+/** Cuánta luz conserva esa pantalla de debajo. */
+const val PUSH_DIM = 0.45f
+
 /** Clic que además hunde un poco el elemento mientras se presiona. */
 @Composable
 fun Modifier.pressClickable(onLongClick: (() -> Unit)? = null, onClick: () -> Unit): Modifier {

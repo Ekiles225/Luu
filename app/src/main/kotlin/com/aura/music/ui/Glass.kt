@@ -61,6 +61,9 @@ fun Modifier.glassBackdropSource(backdrop: GlassBackdrop): Modifier =
 
 private val SupportsBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
+/** Velo del vidrio: gris azulado, más claro que las tarjetas, para que no parezca un bloque negro. */
+private val GlassTint = Color(0xFF2E2E3A)
+
 /** Canto del cristal: más brillante arriba, casi invisible abajo. */
 private val GlassRim = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.05f)))
 
@@ -72,7 +75,7 @@ private class GlassPosition { var value by mutableStateOf(Offset.Zero) }
  * encima (mini reproductor) para que se lea sobre cualquier portada.
  */
 @Composable
-fun Modifier.liquidGlass(radius: Dp, veil: Float = 0.45f, blur: Dp = 24.dp): Modifier {
+fun Modifier.liquidGlass(radius: Dp, veil: Float = 0.36f, blur: Dp = 24.dp): Modifier {
     val backdrop = LocalGlassBackdrop.current ?: return this
     val shape = remember(radius) { RoundedCornerShape(radius) }
     val blurLayer = rememberGraphicsLayer()
@@ -91,7 +94,7 @@ fun Modifier.liquidGlass(radius: Dp, veil: Float = 0.45f, blur: Dp = 24.dp): Mod
                 // nítido de debajo se vería a través del desenfoque.
                 drawRect(Background)
                 drawLayer(blurLayer)
-                drawRect(Surface.copy(alpha = veil))
+                drawRect(GlassTint.copy(alpha = veil))
             } else {
                 drawRect(Surface.copy(alpha = 0.92f))
             }

@@ -1,5 +1,9 @@
 package com.aura.music.ui
 
+import com.aura.music.data.MusicLink
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 
 import com.aura.music.player.DownloadItem
@@ -71,9 +75,10 @@ fun SongMenu(song: Song, vm: MainViewModel, onRemoveFromPlaylist: (() -> Unit)? 
     val isFavorite = song.videoId in favorites
     val downloads by vm.downloads.collectAsStateWithLifecycle()
     val download = downloads[song.videoId]
+    val context = LocalContext.current
 
     Box {
-        IconButton(onClick = { open = true }) {
+        IconButton(onClick = { open = true; vm.warmArtists(song) }) {
             Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_options), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         LuuMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -115,6 +120,16 @@ fun SongMenu(song: Song, vm: MainViewModel, onRemoveFromPlaylist: (() -> Unit)? 
                     onClick = { open = false; vm.removeDownload(song.videoId) },
                 )
             }
+            LuuMenuItem(
+                text = { Text(stringResource(R.string.go_to_artist)) },
+                leadingIcon = { Icon(Icons.Rounded.Person, null) },
+                onClick = { open = false; vm.openArtistOf(song) },
+            )
+            LuuMenuItem(
+                text = { Text(stringResource(R.string.share)) },
+                leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                onClick = { open = false; context.shareText("${song.title} · ${song.artist}\n${MusicLink.of(song)}") },
+            )
             if (onRemoveFromPlaylist != null) {
                 LuuMenuItem(
                     text = { Text(stringResource(R.string.remove_from_playlist)) },

@@ -1,5 +1,10 @@
 package com.aura.music.player
 
+import com.aura.music.data.ProblemLog
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -114,7 +119,16 @@ class PlaybackService : MediaSessionService() {
             .setCacheWriteDataSinkFactory(null)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
-        player = ExoPlayer.Builder(this)
+        // Una copia del audio pasa por BeatMeter para que el fantasmita baile; el sonido no cambia.
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
+                DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                    .setAudioProcessors(arrayOf(TeeAudioProcessor(BeatMeter.shared)))
+                    .build()
+        }
+        player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(downloaded))
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -137,6 +151,7 @@ class PlaybackService : MediaSessionService() {
 
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                ProblemLog.add("canción ${mediaItem?.mediaId} motivo=$reason")
                 handler.removeCallbacks(retryCurrent)
                 errorRetries = 0
                 waitingForNetwork = false
@@ -148,10 +163,12 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                BeatMeter.shared.setPlaying(isPlaying)
                 if (isPlaying) recordPlay()
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                ProblemLog.add((if (playWhenReady) "reproducir" else "pausa") + " motivo=$reason")
                 // "Al terminar la canción": ya se pausó sola al final, el temporizador se apaga.
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) SleepTimer.cancel()
             }
@@ -162,7 +179,11 @@ class PlaybackService : MediaSessionService() {
                 reason: Int,
             ) = syncPosition() // tras adelantar, SABR debe saber la nueva posición cuanto antes
 
-            override fun onPlayerError(error: PlaybackException) = handleError()
+            override fun onPlayerError(error: PlaybackException) {
+                val causes = generateSequence<Throwable>(error.cause) { it.cause }.take(3).joinToString(" ← ")
+                ProblemLog.add("error ${error.errorCodeName} en ${player.currentPosition / 1000}s red=${isOnline()} $causes")
+                handleError()
+            }
         })
         handler.post(positionTicker)
         runCatching { connectivity.registerDefaultNetworkCallback(networkCallback) }

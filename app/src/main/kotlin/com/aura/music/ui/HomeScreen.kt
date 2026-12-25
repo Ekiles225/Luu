@@ -1,5 +1,17 @@
 package com.aura.music.ui
 
+import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.delay
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.runtime.setValue
 
 import androidx.compose.runtime.mutableStateOf
@@ -104,11 +116,7 @@ fun HomeScreen(vm: MainViewModel, bottomInset: Boolean) {
             contentPadding = PaddingValues(bottom = bottomContentPadding(bottomInset)),
         ) {
             item(key = "header") {
-                Text(
-                    stringResource(greeting()),
-                    style = MaterialTheme.typography.headlineLarge,
-                    modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 8.dp),
-                )
+                Greeting(playing.isPlaying)
             }
 
             val again = recent.orEmpty().take(12)
@@ -152,14 +160,66 @@ fun HomeScreen(vm: MainViewModel, bottomInset: Boolean) {
     }
 }
 
-private fun greeting(): Int = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-    in 5..11 -> R.string.greeting_morning
-    in 12..19 -> R.string.greeting_afternoon
-    else -> R.string.greeting_night
+private const val PHRASE_MS = 20_000L
+
+private fun greeting(): Pair<Int, Int> = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+    in 5..11 -> R.string.greeting_morning to R.array.phrases_morning
+    in 12..19 -> R.string.greeting_afternoon to R.array.phrases_afternoon
+    else -> R.string.greeting_night to R.array.phrases_night
+}
+
+/**
+ * Saludo según la hora y, debajo, una frase corta que cambia cada rato (y al volver a la app):
+ * preguntas y ocurrencias del fantasmita, mezclando las de siempre con las de esa parte del día.
+ * Él está al lado, baila con la música y pone cara según la frase; al tocarlo dice otra.
+ */
+@Composable
+private fun Greeting(playing: Boolean) {
+    val resources = LocalResources.current
+    val lifecycle = LocalLifecycleOwner.current
+    var hello by remember { mutableStateOf(greeting().first) }
+    // En strings.xml cada frase va como GESTO|texto.
+    var line by remember { mutableStateOf("") }
+    var taps by remember { mutableIntStateOf(0) }
+    val phrase = line.substringAfter('|')
+    val mood = remember(line) { GhostMood.entries.find { it.name == line.substringBefore('|') } ?: GhostMood.NORMAL }
+    LaunchedEffect(lifecycle, resources, taps) {
+        // Solo con la app a la vista: en segundo plano no hace nada.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val (title, own) = greeting()
+                hello = title
+                val options = resources.getStringArray(R.array.phrases_any) + resources.getStringArray(own)
+                line = options.filter { it != line }.random()
+                delay(PHRASE_MS)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.weight(1f)) {
+        Text(stringResource(hello), style = MaterialTheme.typography.headlineLarge)
+        AnimatedContent(
+            phrase,
+            transitionSpec = {
+                (fadeIn(tween(350, delayMillis = 120)) + slideInVertically(tween(350, delayMillis = 120)) { it / 2 }) togetherWith
+                    (fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 2 })
+            },
+            label = "phrase",
+        ) {
+            Text(it, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    Spacer(Modifier.width(12.dp))
+    DancingGhost(
+        mood, playing, MaterialTheme.colorScheme.primary,
+        tapLabel = stringResource(R.string.another_phrase), onTap = { taps++ },
+        modifier = Modifier.size(64.dp),
+    )
+    }
 }
 
 @Composable
-private fun SectionTitle(title: String) = Text(
+fun SectionTitle(title: String) = Text(
     title,
     style = MaterialTheme.typography.titleLarge,
     maxLines = 1, overflow = TextOverflow.Ellipsis,

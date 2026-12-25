@@ -1,5 +1,12 @@
 package com.aura.music.ui
 
+import com.aura.music.data.MusicLink
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.remember
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.foundation.lazy.LazyRow
 
@@ -65,6 +72,12 @@ fun SearchScreen(vm: MainViewModel, bottomInset: Boolean) {
     val focus = LocalFocusManager.current
     val loadingItem by vm.loadingItem.collectAsStateWithLifecycle()
 
+    val recent by vm.recentSearches.collectAsStateWithLifecycle()
+    val suggestions by vm.suggestions.collectAsStateWithLifecycle()
+    var focused by remember { mutableStateOf(false) }
+    fun search(text: String) { query = text; vm.query.value = text }
+    fun submit(text: String) { search(text); vm.submitSearch(); focus.clearFocus() }
+
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Text(
             stringResource(R.string.app_name),
@@ -73,11 +86,14 @@ fun SearchScreen(vm: MainViewModel, bottomInset: Boolean) {
         )
         TextField(
             value = query,
-            onValueChange = { query = it; vm.query.value = it },
+            onValueChange = {
+                // Un enlace pegado se abre directamente.
+                if (MusicLink.parse(it) != null) { focus.clearFocus(); search(""); vm.openLink(it) } else search(it)
+            },
             placeholder = { Text(stringResource(R.string.search_hint)) },
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
             trailingIcon = {
-                if (query.isNotEmpty()) IconButton({ query = ""; vm.query.value = "" }) { Icon(Icons.Rounded.Close, null) }
+                if (query.isNotEmpty()) IconButton({ search("") }) { Icon(Icons.Rounded.Close, null) }
             },
             singleLine = true,
             shape = RoundedCornerShape(18.dp),
@@ -89,9 +105,34 @@ fun SearchScreen(vm: MainViewModel, bottomInset: Boolean) {
             ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { vm.submitSearch(); focus.clearFocus() }),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).onFocusChanged { focused = it.isFocused },
         )
         Spacer(Modifier.height(8.dp))
+
+        if (query.isBlank()) {
+            if (recent.isEmpty()) return@Column Hint(stringResource(R.string.empty_state))
+            LazyColumn(contentPadding = PaddingValues(bottom = bottomContentPadding(bottomInset))) {
+                item(key = "header") {
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.recent_searches), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = vm::clearSearchHistory) { Text(stringResource(R.string.clear)) }
+                    }
+                }
+                items(recent, key = { it }) { q ->
+                    QueryRow(q, Icons.Rounded.History, Modifier.animateItem(), onClick = { submit(q) }) {
+                        IconButton(onClick = { vm.forgetSearch(q) }) {
+                            Icon(Icons.Rounded.Close, stringResource(R.string.forget_search), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            return@Column
+        }
+        // Solo mientras se escribe; al elegir o buscar, todo el sitio es para los resultados.
+        // Sin animar el alto: al tocar un álbum se movería toda la lista mientras entra su página.
+        if (focused && suggestions.isNotEmpty()) {
+            Column { suggestions.take(3).forEach { q -> QueryRow(q, Icons.Rounded.Search, onClick = { submit(q) }) } }
+        }
 
         Crossfade(state, label = "search") { s ->
             when (s) {
@@ -101,12 +142,20 @@ fun SearchScreen(vm: MainViewModel, bottomInset: Boolean) {
                 }
                 SearchState.Error -> Hint(stringResource(R.string.error_generic))
                 is SearchState.Results ->
-                    if (s.songs.isEmpty() && s.albums.isEmpty()) {
+                    if (s.songs.isEmpty() && s.albums.isEmpty() && s.artists.isEmpty()) {
                         Hint(stringResource(R.string.no_results))
                     } else {
                         LazyColumn(
                             contentPadding = PaddingValues(bottom = bottomContentPadding(bottomInset)),
                         ) {
+                            if (s.artists.isNotEmpty()) {
+                                item(key = "artists") {
+                                    Column {
+                                        SearchLabel(stringResource(R.string.search_artists))
+                                        ArtistRow(s.artists) { focus.clearFocus(); vm.rememberSearch(); vm.openArtist(it) }
+                                    }
+                                }
+                            }
                             if (s.albums.isNotEmpty()) {
                                 item(key = "albums") {
                                     Column {
@@ -120,18 +169,18 @@ fun SearchScreen(vm: MainViewModel, bottomInset: Boolean) {
                                                     album.title, album.subtitle, album.thumbnailUrl,
                                                     isCurrent = false, isLoading = album.key == loadingItem, size = 140,
                                                     onDownload = { vm.downloadCollection(album) },
-                                                ) { focus.clearFocus(); vm.openCollection(album) }
+                                                ) { focus.clearFocus(); vm.rememberSearch(); vm.openCollection(album) }
                                             }
                                         }
-                                        if (s.songs.isNotEmpty()) SearchLabel(stringResource(R.string.search_songs))
                                     }
                                 }
                             }
+                            if (s.songs.isNotEmpty()) item(key = "songs") { SearchLabel(stringResource(R.string.search_songs)) }
                             items(s.songs, key = { it.videoId }) { song ->
                                 SongRow(
                                     song,
                                     isCurrent = song.videoId == playing.song?.videoId,
-                                    onClick = { focus.clearFocus(); vm.play(song) },
+                                    onClick = { focus.clearFocus(); vm.rememberSearch(); vm.play(song) },
                                     modifier = Modifier.animateItem(),
                                     trailing = { SongMenu(song, vm) },
                                 )
@@ -141,6 +190,18 @@ fun SearchScreen(vm: MainViewModel, bottomInset: Boolean) {
             }
         }
     }
+}
+
+/** Una búsqueda que se puede repetir (reciente) o completar (sugerida). */
+@Composable
+private fun QueryRow(text: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit, trailing: @Composable () -> Unit = {}) = Row(
+    modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 48.dp).padding(start = 20.dp, end = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.width(16.dp))
+    Text(text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    trailing()
 }
 
 @Composable

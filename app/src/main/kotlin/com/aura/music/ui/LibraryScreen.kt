@@ -1,5 +1,6 @@
 package com.aura.music.ui
 
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.rounded.Download
 
@@ -79,11 +80,12 @@ fun LibraryScreen(vm: MainViewModel, bottomInset: Boolean, onOpenPlaylist: (Long
     val bottom = PaddingValues(bottom = bottomContentPadding(bottomInset))
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Text(
-            stringResource(R.string.tab_library),
-            style = MaterialTheme.typography.headlineLarge,
-            modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 12.dp),
-        )
+        Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.tab_library), style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
+            IconButton(onClick = vm::openReport) {
+                Icon(Icons.Rounded.BugReport, stringResource(R.string.report_title), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

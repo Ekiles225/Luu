@@ -10,6 +10,41 @@
     <string name="greeting_morning">Buenos días</string>
     <string name="greeting_afternoon">Buenas tardes</string>
     <string name="greeting_night">Buenas noches</string>
+    <string name="another_phrase">Otra frase</string>
+    <string name="show_tabs">Mostrar pestañas</string>
+    <!-- Frases bajo el saludo de Inicio: GESTO|texto. El gesto es un nombre de GhostMood. -->
+    <string-array name="phrases_any">
+        <item>PENSAR|¿Qué quieres escuchar hoy?</item>
+        <item>NORMAL|¿Cómo te sientes hoy?</item>
+        <item>PENSAR|¿Qué canción no te sacas de la cabeza?</item>
+        <item>CANTAR|¿Cantamos o solo tarareamos?</item>
+        <item>FELIZ|Hoy suena a buen día</item>
+        <item>FELIZ|Tu fantasmita favorito te extrañó</item>
+        <item>SECRETO|Sube el volumen, yo no le digo a nadie</item>
+        <item>GAFAS|Aquí nadie juzga tu playlist</item>
+        <item>FELIZ|Una canción y se arregla el día</item>
+        <item>SUSTO|Bu… ¡te asusté con buena música!</item>
+        <item>BAILAR|¿Bailamos? Yo floto</item>
+        <item>CANTAR|Prohibido saltarse el coro</item>
+    </string-array>
+    <string-array name="phrases_morning">
+        <item>PENSAR|¿Con qué canción arrancamos?</item>
+        <item>CAFE|Primero café, luego perreo</item>
+        <item>DUCHA|El concierto de la ducha te espera</item>
+        <item>GAFAS|Hoy va a ser un gran día</item>
+    </string-array>
+    <string-array name="phrases_afternoon">
+        <item>NORMAL|¿Cómo va tu día?</item>
+        <item>BAILAR|Un temazo y seguimos</item>
+        <item>CAFE|Te ganaste una pausa con música</item>
+        <item>PENSAR|¿Algo para levantar la tarde?</item>
+    </string-array>
+    <string-array name="phrases_night">
+        <item>NORMAL|¿Cómo estuvo tu día?</item>
+        <item>DORMIR|¿Algo tranquilo para cerrar el día?</item>
+        <item>DORMIR|Una más y a dormir… ajá</item>
+        <item>GAFAS|La noche es de los fantasmitas</item>
+    </string-array>
     <string name="listen_again">Volver a escuchar</string>
     <string name="for_you">Para ti</string>
     <string name="retry">Reintentar</string>
@@ -117,4 +152,21 @@
     <string name="normalize">Volumen igualado</string>
     <string name="search_albums">Álbumes y sencillos</string>
     <string name="search_songs">Canciones</string>
+    <string name="share">Compartir</string>
+    <string name="clear">Borrar</string>
+    <string name="see_all">Ver todas</string>
+    <string name="go_to_artist">Ir al artista</string>
+    <string name="artist_top">Lo más escuchado</string>
+    <string name="artist_related">También te puede gustar</string>
+    <string name="artist_not_found">No encontré la página de este artista</string>
+    <string name="search_artists">Artistas</string>
+    <string name="recent_searches">Búsquedas recientes</string>
+    <string name="forget_search">Quitar de recientes</string>
+    <string name="link_unknown">Luu no reconoce ese enlace</string>
+    <string name="report_title">Reportar un problema</string>
+    <string name="report_crash_title">Luu se cerró sola la última vez</string>
+    <string name="report_hint">Cuéntanos qué pasó y mándalo por donde quieras, por ejemplo WhatsApp. No se envía nada hasta que tú lo compartas.</string>
+    <string name="report_what">¿Qué pasó?</string>
+    <string name="report_details">También se incluye esto:</string>
+    <string name="report_github">Publicarlo en GitHub (será público)</string>
 </resources>

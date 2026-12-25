@@ -9,3 +9,7 @@
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
+
+# Luu es de código abierto: ofuscar no protege nada y volvería ilegibles los reportes de errores.
+-dontobfuscate
+-keepattributes SourceFile, LineNumberTable

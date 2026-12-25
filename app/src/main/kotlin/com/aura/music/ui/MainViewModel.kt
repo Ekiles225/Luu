@@ -1,5 +1,18 @@
 package com.aura.music.ui
 
+import coil3.request.SuccessResult
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Deferred
+import android.os.SystemClock
+import com.aura.music.data.ProblemLog
+import com.aura.music.data.MusicLink
+import com.aura.music.data.ArtistRef
+import com.aura.music.data.ArtistPage
 import kotlinx.coroutines.flow.mapLatest
 import com.aura.music.player.DownloadItem
 
@@ -72,8 +85,34 @@ data class AccountState(
     val error: Boolean = false,
 )
 
+/** Lo que tarda una página en terminar de entrar (ver pushSpring). */
+private const val PAGE_SETTLE_MS = 420L
+
+/** Lo máximo que se espera la foto de un artista antes de enseñar el resto. */
+private const val PHOTO_WAIT_MS = 1_000L
+
+/** Separadores que suelen indicar varios artistas en el nombre. */
+private val SEVERAL_ARTISTS = listOf(", ", " y ", " & ")
+
+/** Página abierta por encima de las pestañas. [uid] la distingue aunque se abra dos veces lo mismo. */
+sealed interface DetailPage { val uid: Int }
+
+/** Página de artista; [page] es null mientras carga. */
+data class ArtistView(
+    override val uid: Int,
+    val name: String,
+    /** null mientras se averigua a partir de [song]. */
+    val artistId: String?,
+    val page: ArtistPage? = null,
+    /** Foto ya descargada, lista para enseñarse. */
+    val photoUrl: String? = null,
+    val song: Song? = null,
+    val error: Boolean = false,
+) : DetailPage
+
 /** Álbum o playlist abierta (de YouTube): cabecera y canciones (null mientras cargan). */
 data class CollectionView(
+    override val uid: Int,
     val key: String,
     val title: String,
     val subtitle: String,
@@ -82,7 +121,7 @@ data class CollectionView(
     val error: Boolean = false,
     /** null para "Me gusta" (ya cargada con la cuenta). */
     val source: HomeItem.Collection? = null,
-)
+) : DetailPage
 
 data class HomeState(
     val sections: List<HomeSection> = emptyList(),
@@ -101,7 +140,11 @@ sealed interface LyricsState {
 sealed interface SearchState {
     data object Idle : SearchState
     data object Loading : SearchState
-    data class Results(val songs: List<Song>, val albums: List<HomeItem.Collection> = emptyList()) : SearchState
+    data class Results(
+        val songs: List<Song>,
+        val albums: List<HomeItem.Collection> = emptyList(),
+        val artists: List<ArtistRef> = emptyList(),
+    ) : SearchState
     data object Error : SearchState
 }
 
@@ -325,7 +368,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Tarjeta cuya cola se está cargando (para mostrar un indicador sobre ella). */
     private val _loadingItem = MutableStateFlow<String?>(null)
     val loadingItem: StateFlow<String?> = _loadingItem.asStateFlow()
-    private var collectionJob: Job? = null
 
     fun loadHome(refresh: Boolean = false) {
         if (!refresh && homeJob?.isActive == true) return
@@ -384,36 +426,257 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Álbumes y playlists de YouTube ----------
 
-    private val _collection = MutableStateFlow<CollectionView?>(null)
-    val collection: StateFlow<CollectionView?> = _collection.asStateFlow()
+    /** Páginas abiertas una sobre otra (artista › álbum › otro artista…); la última es la que se ve. */
+    private val _pages = MutableStateFlow<List<DetailPage>>(emptyList())
+    val pages: StateFlow<List<DetailPage>> = _pages.asStateFlow()
+    private var nextUid = 0
+
+    private inline fun <reified T : DetailPage> updatePage(uid: Int, change: (T) -> T) {
+        _pages.value = _pages.value.map { if (it.uid == uid && it is T) change(it) else it }
+    }
 
     /** Abre un álbum o playlist para ver sus canciones y elegir cuál escuchar. */
     fun openCollection(item: HomeItem.Collection) {
-        collectionJob?.cancel()
-        _collection.value = CollectionView(item.key, item.title, item.subtitle, item.thumbnailUrl, source = item)
-        collectionJob = viewModelScope.launch {
-            val songs = runCatching { withContext(Dispatchers.IO) { youtube.collection(item.playlistId) } }
-                .onFailure { if (it is CancellationException) throw it }
-                .getOrNull()
-            _collection.value = _collection.value?.takeIf { it.key == item.key }?.copy(songs = songs.orEmpty(), error = songs == null)
-        }
+        if ((_pages.value.lastOrNull() as? CollectionView)?.key == item.key) return
+        val view = CollectionView(nextUid++, item.key, item.title, item.subtitle, item.thumbnailUrl, source = item)
+        _pages.value += view
+        loadPage(view)
     }
 
-    fun retryCollection() { _collection.value?.source?.let(::openCollection) }
-
     fun openLiked() {
-        collectionJob?.cancel()
         val liked = _account.value.liked
-        _collection.value = CollectionView(
-            "liked", getApplication<Application>().getString(R.string.account_liked),
+        _pages.value += CollectionView(
+            nextUid++, "liked", getApplication<Application>().getString(R.string.account_liked),
             getApplication<Application>().resources.getQuantityString(R.plurals.song_count, liked.size, liked.size),
             liked.firstOrNull()?.artworkUrl, songs = liked,
         )
     }
 
-    fun closeCollection() {
-        collectionJob?.cancel()
-        _collection.value = null
+    fun openArtist(artist: ArtistRef) = showArtist(artist.name, artist.id)
+
+    /** La página entra al momento con el nombre y se va llenando sola. */
+    private fun showArtist(name: String, id: String?, song: Song? = null) {
+        if (id != null && (_pages.value.lastOrNull() as? ArtistView)?.artistId == id) return
+        // Si la foto ya está en memoria, entra con la página.
+        val view = ArtistView(nextUid++, name, id, song = song, photoUrl = id?.let(readyPhotos::get))
+        _pages.value += view
+        loadPage(view)
+    }
+
+    /** Para lo que se carga por adelantado: si falla (sin red), no afecta a nada más. */
+    private val warmScope = CoroutineScope(SupervisorJob(viewModelScope.coroutineContext[Job]) + Dispatchers.IO)
+
+    private val albumSongs = LinkedHashMap<String, Deferred<List<Song>>>()
+
+    /** Canciones de un álbum, recordadas. Las playlists sí cambian: esas se piden siempre. */
+    private fun songsOf(playlistId: String): Deferred<List<Song>> {
+        albumSongs[playlistId]?.let { if (!it.isCompleted || it.getCompletionExceptionOrNull() == null) return it }
+        val job = warmScope.async { youtube.collection(playlistId).also { check(it.isNotEmpty()) } }
+        if (playlistId.startsWith("OLAK5uy_")) {
+            albumSongs[playlistId] = job
+            if (albumSongs.size > 30) albumSongs.remove(albumSongs.keys.first())
+        }
+        return job
+    }
+
+    init {
+        // Al quedarse quieta una búsqueda se traen los primeros álbumes: al tocarlos ya están listos.
+        viewModelScope.launch {
+            search.collectLatest { state ->
+                if (state !is SearchState.Results) return@collectLatest
+                delay(600)
+                state.albums.take(3).filter { it.playlistId.startsWith("OLAK5uy_") }.forEach { songsOf(it.playlistId) }
+            }
+        }
+    }
+
+    /** Quién canta cada canción, ya averiguado o en camino. */
+    private val artistsBySong = LinkedHashMap<String, Deferred<List<ArtistRef>>>()
+    private val artistPages = LinkedHashMap<String, Deferred<ArtistPage>>()
+
+    private fun artistPage(id: String): Deferred<ArtistPage> {
+        artistPages[id]?.let { if (!it.isCompleted || it.getCompletionExceptionOrNull() == null) return it }
+        val job = warmScope.async { youtube.artist(id) }
+        artistPages[id] = job
+        if (artistPages.size > 20) artistPages.remove(artistPages.keys.first())
+        return job
+    }
+
+    /** Fotos ya descargadas, por artista. */
+    private val readyPhotos = HashMap<String, String>()
+
+    /** Deja la foto lista en memoria, para que aparezca junto con la página y no después. */
+    private suspend fun preloadPhoto(id: String, page: ArtistPage) {
+        val app = getApplication<Application>()
+        val url = page.photoUrl ?: return
+        val result = SingletonImageLoader.get(app).execute(artistPhotoRequest(app, url))
+        if (result is SuccessResult) readyPhotos[id] = url
+    }
+
+    /** Desde el reproductor lo más probable es ir a su artista: se deja su página y su foto listas. */
+    suspend fun warmArtistPage(song: Song) {
+        try {
+            val artist = warmArtists(song).await().singleOrNull() ?: return
+            delay(1_000) // si solo se está pasando de canción, no se gasta en ello
+            preloadPhoto(artist.id, artistPage(artist.id).await())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Solo era un adelanto: al abrir la página se vuelve a intentar.
+        }
+    }
+
+    /** Lo averigua de antemano (al ver la canción o abrir su menú), para que al tocar no haya espera. */
+    fun warmArtists(song: Song): Deferred<List<ArtistRef>> {
+        artistsBySong[song.videoId]?.let { if (!it.isCompleted || it.getCompletionExceptionOrNull() == null) return it }
+        val job = warmScope.async {
+            youtube.artistsOf(song.videoId).ifEmpty { youtube.searchArtists(song.artist).take(1) }
+        }
+        artistsBySong[song.videoId] = job
+        if (artistsBySong.size > 50) artistsBySong.remove(artistsBySong.keys.first())
+        return job
+    }
+
+    private val _artistChoice = MutableStateFlow<List<ArtistRef>?>(null)
+    /** Artistas de una canción con varios, para elegir a cuál ir. */
+    val artistChoice: StateFlow<List<ArtistRef>?> = _artistChoice.asStateFlow()
+    fun dismissArtistChoice() { _artistChoice.value = null }
+
+    /** Va a la página de quien canta [song]; si son varios, pregunta a cuál. */
+    fun openArtistOf(song: Song) {
+        val artists = warmArtists(song)
+        // Aún sin respuesta y con pinta de ser un solo artista: se abre ya y se resuelve dentro.
+        if (!artists.isCompleted && SEVERAL_ARTISTS.none { it in song.artist }) {
+            return showArtist(song.artist, null, song)
+        }
+        // Main.immediate: si ya se sabe, la página se abre en este mismo instante.
+        viewModelScope.launch {
+            val found = try {
+                artists.await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@launch notify(R.string.error_generic)
+            }
+            when (found.size) {
+                0 -> notify(R.string.artist_not_found)
+                1 -> showArtist(found.first().name, found.first().id)
+                else -> _artistChoice.value = found
+            }
+        }
+    }
+
+    fun retryPage(page: DetailPage) {
+        updatePage<CollectionView>(page.uid) { it.copy(songs = null, error = false) }
+        updatePage<ArtistView>(page.uid) { it.copy(error = false) }
+        loadPage(page)
+    }
+
+    private fun loadPage(page: DetailPage) {
+        val openedAt = SystemClock.elapsedRealtime()
+        // El contenido se coloca cuando la página ya terminó de entrar, para no trabar la animación.
+        suspend fun settle() = delay(PAGE_SETTLE_MS - (SystemClock.elapsedRealtime() - openedAt))
+        viewModelScope.launch {
+            when (page) {
+                is CollectionView -> {
+                    val source = page.source ?: return@launch
+                    val songs = runCatching {
+                        if (source.playlistId.startsWith("OLAK5uy_")) songsOf(source.playlistId).await()
+                        else withContext(Dispatchers.IO) { youtube.collection(source.playlistId) }
+                    }
+                        .onFailure { if (it is CancellationException) throw it }.getOrNull()
+                    settle()
+                    updatePage<CollectionView>(page.uid) { it.copy(songs = songs.orEmpty(), error = songs == null) }
+                }
+                is ArtistView -> {
+                    suspend fun show(id: String, artist: ArtistPage) {
+                        settle()
+                        updatePage<ArtistView>(page.uid) { it.copy(artistId = id, page = artist, photoUrl = artist.photoUrl, error = false) }
+                    }
+                    try {
+                        val id = page.artistId ?: warmArtists(page.song!!).await().firstOrNull()?.id ?: error("Artista no encontrado")
+                        val first = artistPage(id).await()
+                        // Foto y contenido aparecen a la vez; con mala conexión no se espera de más.
+                        withTimeoutOrNull(PHOTO_WAIT_MS) { preloadPhoto(id, first) }
+                        show(id, first)
+                        if (first.more.isNotEmpty()) {
+                            val full = withContext(Dispatchers.IO) { youtube.completeArtist(first) }
+                            artistPages[id] = CompletableDeferred(full)
+                            show(id, full)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Si ya se ve algo, se queda; solo faltaba completar la discografía.
+                        updatePage<ArtistView>(page.uid) { it.copy(error = it.page == null) }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Cierra la página de encima; si había otra debajo, vuelve a ella. */
+    fun closePage() { _pages.value = _pages.value.dropLast(1) }
+    fun closeAllPages() { _pages.value = emptyList() }
+
+    /** Lo más escuchado del artista: suena ya con lo que se ve y la lista completa llega después. */
+    fun playArtist(page: ArtistPage, startIndex: Int = 0, shuffle: Boolean = false) {
+        radioJob?.cancel()
+        if (!shuffle) player.playQueue(page.topSongs, startIndex)
+        radioJob = viewModelScope.launch {
+            val all = page.topPlaylistId?.let { id ->
+                runCatching { withContext(Dispatchers.IO) { youtube.collection(id) } }
+                    .onFailure { if (it is CancellationException) throw it }.getOrNull()
+            }.orEmpty()
+            if (shuffle) {
+                val songs = all.ifEmpty { page.topSongs }
+                player.playQueue(songs.shuffled(), original = songs)
+            } else {
+                player.append(all)
+            }
+        }
+    }
+
+    // ---------- Enlaces ----------
+
+    private val _expandPlayer = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** Pide abrir el reproductor completo (al llegar desde un enlace a una canción). */
+    val expandPlayer: SharedFlow<Unit> = _expandPlayer.asSharedFlow()
+
+    /** Abre un enlace de YouTube Music recibido de otra app o pegado en la búsqueda. */
+    fun openLink(text: String) {
+        val link = MusicLink.parse(text) ?: return notify(R.string.link_unknown)
+        viewModelScope.launch {
+            try {
+                when (link) {
+                    is MusicLink.SongLink -> {
+                        val song = withContext(Dispatchers.IO) { youtube.song(link.videoId) } ?: return@launch notify(R.string.link_unknown)
+                        player.awaitReady()
+                        play(song)
+                        _expandPlayer.tryEmit(Unit)
+                    }
+                    is MusicLink.PlaylistLink -> {
+                        val item = withContext(Dispatchers.IO) { youtube.collectionInfo(link.playlistId) } ?: return@launch notify(R.string.link_unknown)
+                        openCollection(item)
+                    }
+                    is MusicLink.ArtistLink -> openArtist(ArtistRef(link.artistId, ""))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notify(R.string.error_generic)
+            }
+        }
+    }
+
+    // ---------- Reportar un problema ----------
+
+    private val _reportOpen = MutableStateFlow(ProblemLog.hasCrash()) // tras un cierre inesperado se ofrece solo
+    val reportOpen: StateFlow<Boolean> = _reportOpen.asStateFlow()
+    fun openReport() { _reportOpen.value = true }
+    fun closeReport() {
+        _reportOpen.value = false
+        ProblemLog.clearCrash()
     }
 
     // ---------- Cola, temporizador y sonido ----------
@@ -462,7 +725,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun submitSearch() = runSearch(query.value.trim())
+    private val searchHistory = (app as AuraApp).searchHistory
+    val recentSearches: StateFlow<List<String>> = searchHistory.items
+    fun rememberSearch() = searchHistory.add(query.value)
+    fun forgetSearch(q: String) = searchHistory.remove(q)
+    fun clearSearchHistory() = searchHistory.clear()
+
+    /** Propuestas para completar lo que se va escribiendo. */
+    val suggestions: StateFlow<List<String>> = query.debounce(150).map { it.trim() }.distinctUntilChanged()
+        .mapLatest { q ->
+            if (q.length < 2) return@mapLatest emptyList()
+            try {
+                withContext(Dispatchers.IO) { youtube.suggestions(q) }.filterNot { it.equals(q, ignoreCase = true) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun submitSearch() {
+        rememberSearch()
+        runSearch(query.value.trim())
+    }
 
     private fun runSearch(q: String) {
         if (q.isEmpty()) return
@@ -472,10 +758,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _search.value = try {
                 withContext(Dispatchers.IO) {
                     coroutineScope {
-                        // Los álbumes son un extra: si fallan, se muestran solo las canciones.
+                        // Álbumes y artistas son un extra: si fallan, se muestran solo las canciones.
                         val albums = async { runCatching { youtube.searchAlbums(q) }.getOrDefault(emptyList()) }
+                        val artists = async { runCatching { youtube.searchArtists(q) }.getOrDefault(emptyList()) }
                         val songs = youtube.search(q)
-                        SearchState.Results(songs, albums.await())
+                        SearchState.Results(songs, albums.await(), artists.await().take(8))
                     }
                 }
             } catch (e: CancellationException) {

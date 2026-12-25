@@ -1,5 +1,7 @@
 package com.aura.music.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
@@ -112,6 +114,7 @@ fun LuuMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composabl
                     .border(1.dp, MenuRim, MenuShape)
                     .width(IntrinsicSize.Max)
                     .widthIn(min = 220.dp, max = 300.dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(vertical = 6.dp),
             ) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
