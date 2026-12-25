@@ -1,5 +1,7 @@
 package com.aura.music.player
 
+import com.metrolist.innertubex.sabr.SabrProtocolException
+import com.metrolist.innertubex.sabr.SabrFailureKind
 import com.metrolist.innertubex.sabr.ExperimentalSabrApi
 import com.metrolist.innertubex.sabr.SabrAudioStream
 import com.metrolist.innertubex.sabr.SabrBootstrap
@@ -16,6 +18,9 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.io.RandomAccessFile
 import java.util.TreeMap
+
+/** YouTube cortó esta conexión; la canción puede seguir por otra. */
+class StreamRejectedException(cause: Throwable) : IOException("Stream rejected by YouTube", cause)
 
 /**
  * Convierte una sesión SABR en un archivo "con acceso aleatorio" que ExoPlayer puede leer.
@@ -42,6 +47,8 @@ class SabrSession(
      * al servidor que la reproducción va por donde va la descarga, y así sigue mandando trozos.
      */
     private val followReader: Boolean = false,
+    /** Los fallos, para el reporte de problemas. */
+    private val onEvent: (String) -> Unit = {},
 ) {
     val contentLength: Long = bootstrap.contentLengthBytes
         ?: throw IOException("SABR stream without content length")
@@ -92,7 +99,9 @@ class SabrSession(
                     raf.readFully(buffer, offset, n)
                     return n
                 }
-                failure?.let { throw IOException("SABR stream failed", it) }
+                failure?.let {
+                    throw if (it.isRejection()) StreamRejectedException(it) else IOException("SABR stream failed", it)
+                }
                 if (System.currentTimeMillis() >= retryAt) ensureProducerCovers(position)
                 if (producerFirstByte == null && System.currentTimeMillis() - firstAttemptAt(position) > STARTUP_TIMEOUT_MS) {
                     throw IOException("SABR stream did not start for byte $position")
@@ -175,11 +184,12 @@ class SabrSession(
                         raf.seek(chunk.startRange)
                         raf.write(chunk.data)
                         addRange(chunk.startRange, chunk.endRangeExclusive)
-                        consecutiveFailures = 0
                         if (!chunk.isInitialization) {
                             chunk.startMs?.let { segments[chunk.startRange] = chunk.endRangeExclusive to it }
                             if (producerFirstByte == null) producerFirstByte = chunk.startRange
                             producerFrontier = chunk.endRangeExclusive
+                            // Solo el audio cuenta como avance: la cabecera llega siempre, aunque luego corten.
+                            consecutiveFailures = 0
                         }
                         lock.notifyAll()
                     }
@@ -196,7 +206,8 @@ class SabrSession(
                         // Un corte breve de red no debe parar la música: se reintenta desde donde
                         // iba (1 s, 2 s, 4 s…). Solo tras varios fallos seguidos se da por perdido.
                         consecutiveFailures++
-                        if (consecutiveFailures > MAX_PRODUCER_RETRIES) {
+                        onEvent("SABR fallo $consecutiveFailures: ${e.message}")
+                        if (e.isRejection() || consecutiveFailures > MAX_PRODUCER_RETRIES) {
                             failure = e
                         } else {
                             retryAt = System.currentTimeMillis() + (1_000L shl (consecutiveFailures - 1))
@@ -207,6 +218,10 @@ class SabrSession(
             }
         }
     }
+
+    /** YouTube no va a mandar más audio por esta conexión: repetir la petición no sirve. */
+    private fun Throwable.isRejection() = this is SabrProtocolException &&
+        (kind == SabrFailureKind.ATTESTATION_REQUIRED || kind == SabrFailureKind.RELOAD_PLAYER)
 
     private fun cachedEndAt(position: Long): Long? {
         val (start, end) = ranges.floorEntry(position) ?: return null

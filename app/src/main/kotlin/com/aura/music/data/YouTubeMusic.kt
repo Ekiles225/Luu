@@ -415,16 +415,56 @@ class YouTubeMusic(
         synchronized(cacheLock) { streamCache.remove(videoId) }
     }
 
+    /** Tipos de conexión que YouTube cortó hace poco, y hasta cuándo evitarlos. */
+    private val rejectedProfiles = HashMap<String, Long>()
+
+    /**
+     * YouTube dejó de servir [stream] a medias (pide una verificación que esa conexión no tiene).
+     * Insistir no sirve: durante un rato se usan las demás, también para lo que ya estaba resuelto.
+     */
+    private fun rejectStream(stream: ExtractedStream) {
+        synchronized(cacheLock) {
+            rejectedProfiles[stream.profileId] = System.currentTimeMillis() + REJECTED_MS
+            streamCache.values.removeAll { it.stream.profileId == stream.profileId }
+        }
+    }
+
+    /** Descarta la conexión de [stream] y consigue la misma canción por otra; null si no hay más. */
+    suspend fun replaceStream(videoId: String, stream: ExtractedStream): ExtractedStream? {
+        rejectStream(stream)
+        return resolveStream(videoId).takeIf { it.profileId != stream.profileId }
+    }
+
+    private fun excludedProfiles(): Set<String> = synchronized(cacheLock) {
+        rejectedProfiles.values.removeAll { it < System.currentTimeMillis() }
+        rejectedProfiles.keys.toSet()
+    }
+
     /**
      * Devuelve el stream que elija InnerTubeX: una URL directa o una sesión SABR
      * (`stream.sabrBootstrap != null`), que el reproductor lee con [com.aura.music.player.SabrDataSource].
      */
     private suspend fun extractStream(videoId: String): ExtractedStream {
+        val excluded = if (clientOverride == null) excludedProfiles() else emptySet()
+        if (excluded.isEmpty()) return extractStream(videoId, excluded)
+        return try {
+            extractStream(videoId, excluded)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Sin alternativa: mejor lo descartado que nada, y sin repetir esta espera en cada canción.
+            synchronized(cacheLock) { rejectedProfiles.clear() }
+            extractStream(videoId, emptySet())
+        }
+    }
+
+    private suspend fun extractStream(videoId: String, excluded: Set<String>): ExtractedStream {
         repeat(MAX_ATTEMPTS) { attempt ->
             try {
                 extractor.extract(
                     videoId = videoId,
                     hints = ContentHints(wantVideo = false, sabrFirst = preferSabr, playbackClientOverrideId = clientOverride),
+                    excludedClients = excluded,
                     audioQuality = AudioQuality.HIGH,
                 )?.let { return it }
             } catch (e: CancellationException) {
@@ -545,6 +585,7 @@ class YouTubeMusic(
         /** Y para "solo artistas". */
         const val FILTER_ARTISTS = "EgWKAQIgAWoKEAkQBRAKEAMQBA%3D%3D"
         const val MAX_ATTEMPTS = 2
+        const val REJECTED_MS = 30 * 60_000L
         const val MAX_LIST_PAGES = 30
         val SONG_LIST_KEYS = listOf(
             "musicPlaylistShelfRenderer", "musicShelfRenderer",

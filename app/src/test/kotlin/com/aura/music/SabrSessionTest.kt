@@ -1,5 +1,8 @@
 package com.aura.music
 
+import org.junit.Assume.assumeTrue
+import com.metrolist.innertubex.extraction.ExtractedStream
+import com.aura.music.player.StreamRejectedException
 import com.aura.music.data.YouTubeMusic
 import com.aura.music.player.SabrSession
 import kotlinx.coroutines.runBlocking
@@ -20,40 +23,62 @@ class SabrSessionTest {
         val direct = YouTubeMusic(preferSabr = false)
         val sabrYt = YouTubeMusic(preferSabr = true)
         val id = direct.search("bohemian rhapsody").first().videoId
-        val d = direct.resolveStream(id)
-        val s = sabrYt.resolveStream(id)
-        val bootstrap = requireNotNull(s.sabrBootstrap) { "no SABR stream (profile=${s.profileId})" }
-        println("SABRTEST direct=${d.profileId} itag=${d.itag} len=${d.contentLengthBytes} | sabr=${s.profileId} itag=${bootstrap.audioFormat.itag} len=${bootstrap.contentLengthBytes}")
-        assertEquals(d.itag, bootstrap.audioFormat.itag)
+        // Hace falta una descarga directa con la que comparar: si toca SABR, se pide otra conexión.
+        var d = direct.resolveStream(id)
+        repeat(4) { if (d.sabrBootstrap != null) d = direct.replaceStream(id, d) ?: d }
+        assumeTrue("YouTube no ofrece descarga directa ahora", d.sabrBootstrap == null)
+        var s = sabrYt.resolveStream(id)
+        assertEquals(d.itag, s.itag)
+        val len = requireNotNull(d.contentLengthBytes)
+        val durationMs = requireNotNull(s.sabrBootstrap) { "sin SABR (${s.profileId})" }.durationMs
 
         // Simula un reproductor que avanza 30x más rápido que el tiempo real desde [base].
         var base = 0L
         var since = System.currentTimeMillis()
         fun jumpTo(ms: Long) { base = ms; since = System.currentTimeMillis() }
-        val session = SabrSession(id, bootstrap, sabrYt.httpClient, Files.createTempDirectory("sabr").toFile(), playbackPositionMs = {
-            (base + (System.currentTimeMillis() - since) * 30).coerceAtMost(bootstrap.durationMs)
-        })
+        fun newSession(stream: ExtractedStream) = stream.sabrBootstrap?.let { bootstrap ->
+            SabrSession(id, bootstrap, sabrYt.httpClient, Files.createTempDirectory("sabr").toFile(), playbackPositionMs = {
+                (base + (System.currentTimeMillis() - since) * 30).coerceAtMost(durationMs)
+            })
+        }
+        var session = newSession(s)
+        var switches = 0
         val buf = ByteArray(64 * 1024)
 
-        fun readRange(from: Long, count: Int): ByteArray {
-            val out = ByteArray(count)
-            var done = 0
-            while (done < count) {
-                val n = session.read(from + done, out, done, minOf(buf.size, count - done))
-                check(n > 0)
-                done += n
-            }
-            return out
-        }
-
-        fun directRange(from: Long, count: Int): ByteArray {
-            val c = URL(d.audioUrl).openConnection() as HttpURLConnection
-            d.headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+        fun directRange(from: Long, count: Int, stream: ExtractedStream = d): ByteArray {
+            val c = URL(stream.audioUrl).openConnection() as HttpURLConnection
+            stream.headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
             c.setRequestProperty("Range", "bytes=$from-${from + count - 1}")
             return c.inputStream.use { it.readBytes() }
         }
 
-        val len = session.contentLength
+        // Igual que AuraDataSource: si YouTube corta, sigue desde el mismo byte por otra conexión.
+        fun readRange(from: Long, count: Int): ByteArray {
+            val out = ByteArray(count)
+            var done = 0
+            while (done < count) {
+                val current = session
+                if (current == null) {
+                    directRange(from + done, count - done, s).copyInto(out, done)
+                    return out
+                }
+                try {
+                    val n = current.read(from + done, out, done, minOf(buf.size, count - done))
+                    check(n > 0)
+                    done += n
+                } catch (e: StreamRejectedException) {
+                    check(++switches <= 4)
+                    val new = checkNotNull(runBlocking { sabrYt.replaceStream(id, s) })
+                    println("SABRTEST corte en ${from + done}: ${s.profileId} -> ${new.profileId}")
+                    assertEquals(s.itag to s.contentLengthBytes, new.itag to new.contentLengthBytes)
+                    current.close()
+                    s = new
+                    session = newSession(new)
+                }
+            }
+            return out
+        }
+
         // 1) Lectura secuencial del primer ~1 MB (cabecera + primeros segmentos).
         var t0 = System.currentTimeMillis()
         val head = readRange(0, 1_000_000)
@@ -61,7 +86,7 @@ class SabrSessionTest {
         assertArrayEquals(directRange(0, 1_000_000), head)
 
         // 2) Salto al 70 % (como cuando el usuario adelanta la canción).
-        jumpTo((bootstrap.durationMs * 0.7).toLong())
+        jumpTo((durationMs * 0.7).toLong())
         val seekAt = (len * 0.7).toLong()
         t0 = System.currentTimeMillis()
         val mid = readRange(seekAt, 300_000)
@@ -69,13 +94,13 @@ class SabrSessionTest {
         assertArrayEquals(directRange(seekAt, 300_000), mid)
 
         // 3) Hasta el final del archivo.
-        jumpTo((bootstrap.durationMs * 0.95).toLong())
+        jumpTo((durationMs * 0.95).toLong())
         val tailAt = len - 200_000
         val tail = readRange(tailAt, 200_000)
         assertArrayEquals(directRange(tailAt, 200_000), tail)
-        assertEquals(-1, session.read(len, buf, 0, buf.size))
-        println("SABRTEST OK all ranges identical")
-        session.close()
+        session?.let { assertEquals(-1, it.read(len, buf, 0, buf.size)) }
+        println("SABRTEST OK all ranges identical, cambios=$switches")
+        session?.close()
         direct.close()
         sabrYt.close()
     }

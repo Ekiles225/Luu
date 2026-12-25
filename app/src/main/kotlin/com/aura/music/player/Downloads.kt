@@ -63,7 +63,16 @@ class Downloads(private val app: AuraApp) {
         DownloadManager(app, databaseProvider(app), cache, upstream, Executors.newFixedThreadPool(2)).apply {
             maxParallelDownloads = 2
             addListener(object : DownloadManager.Listener {
-                override fun onDownloadChanged(manager: DownloadManager, download: Download, finalException: Exception?) = refresh()
+                override fun onDownloadChanged(manager: DownloadManager, download: Download, finalException: Exception?) {
+                    if (finalException.causedBy<AudioFileChangedException>()) {
+                        // Lo bajado es de otro archivo: se borra y se empieza de nuevo, limpio.
+                        val request = download.request
+                        runCatching { cache.removeResource(request.customCacheKey ?: request.id) }
+                        upstream.forget(request.id)
+                        manager.addDownload(request)
+                    }
+                    refresh()
+                }
                 override fun onDownloadRemoved(manager: DownloadManager, download: Download) = refresh()
                 override fun onInitialized(manager: DownloadManager) = refresh()
             })

@@ -53,6 +53,7 @@ class PlaybackService : MediaSessionService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val youtube: YouTubeMusic get() = (application as AuraApp).youtube
     private lateinit var sabrSessions: SabrSessions
+    private lateinit var audioSource: AuraDataSource.Factory
 
     // Posición del reproductor, leída desde los hilos de carga de SABR (ExoPlayer solo se toca
     // desde el hilo principal, así que la copiamos aquí periódicamente).
@@ -107,10 +108,10 @@ class PlaybackService : MediaSessionService() {
         // 2) AuraDataSource: aura://song/<id> → URL directa (OkHttp) o sesión SABR, solo si falta en caché.
         sabrSessions = SabrSessions(youtube, cacheDir, positionFor = { id -> if (id == currentId) currentPositionMs else 0L })
         val network = OkHttpDataSource.Factory((application as AuraApp).okHttp)
-        val aura = AuraDataSource.Factory(youtube, network, sabrSessions)
+        audioSource = AuraDataSource.Factory(youtube, network, sabrSessions)
         val cached = CacheDataSource.Factory()
             .setCache(audioCache(this))
-            .setUpstreamDataSourceFactory(aura)
+            .setUpstreamDataSourceFactory(audioSource)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         // 0) Antes que nada, las descargas (solo lectura): una canción descargada suena sin red.
         val downloaded = CacheDataSource.Factory()
@@ -182,6 +183,13 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayerError(error: PlaybackException) {
                 val causes = generateSequence<Throwable>(error.cause) { it.cause }.take(3).joinToString(" ← ")
                 ProblemLog.add("error ${error.errorCodeName} en ${player.currentPosition / 1000}s red=${isOnline()} $causes")
+                if (error.causedBy<AudioFileChangedException>()) {
+                    // Lo guardado es de otro archivo: se borra y la canción sigue con el nuevo.
+                    player.currentMediaItem?.mediaId?.let { id ->
+                        runCatching { audioCache(this@PlaybackService).removeResource(id) }
+                        audioSource.forget(id)
+                    }
+                }
                 handleError()
             }
         })

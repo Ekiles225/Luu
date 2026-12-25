@@ -1,5 +1,8 @@
 package com.aura.music.player
 
+import java.util.concurrent.ConcurrentHashMap
+import com.metrolist.innertubex.extraction.ExtractedStream
+import com.aura.music.data.ProblemLog
 import android.net.Uri
 import android.util.Log
 import androidx.annotation.OptIn
@@ -24,7 +27,12 @@ class AuraDataSource(
     private val youtube: YouTubeMusic,
     private val http: DataSource,
     private val sabrSessions: SabrSessions,
+    /** Qué archivo (formato y tamaño) se está leyendo de cada canción. */
+    private val files: MutableMap<String, AudioFile>,
 ) : BaseDataSource(/* isNetwork = */ true) {
+    private var spec: DataSpec? = null
+    private var stream: ExtractedStream? = null
+    private var transferring = false
     private var uri: Uri? = null
     private var delegate: DataSource? = null
     private var sabr: SabrSession? = null
@@ -37,42 +45,76 @@ class AuraDataSource(
             return http.also { delegate = it }.open(dataSpec)
         }
         val videoId = dataSpec.uri.lastPathSegment ?: throw IOException("Missing video id")
+        spec = dataSpec
+        position = dataSpec.position
         // ExoPlayer llama a open() en un hilo de carga, nunca en el principal: bloquear es seguro.
-        val stream = runBlocking { youtube.resolveStream(videoId) }
-        val bootstrap = stream.sabrBootstrap
-        Log.d(TAG, "open $videoId at ${dataSpec.position}: ${if (bootstrap != null) "SABR" else "direct"} (${stream.profileId}, itag ${stream.itag})")
+        val first = runBlocking { youtube.resolveStream(videoId) }
+        val file = AudioFile(first.itag, first.contentLengthBytes)
+        if (position == 0L) files[videoId] = file else if (files.getOrPut(videoId) { file } != file) throw AudioFileChangedException()
+        return openStream(videoId, first, dataSpec.length)
+    }
+
+    /** Abre [s] desde [position]. */
+    private fun openStream(videoId: String, s: ExtractedStream, length: Long): Long {
+        stream = s
+        val dataSpec = spec!!
+        val bootstrap = s.sabrBootstrap
+        Log.d(TAG, "open $videoId at $position: ${if (bootstrap != null) "SABR" else "direct"} (${s.profileId}, itag ${s.itag})")
 
         if (bootstrap == null) {
             delegate = http
-            return http.open(
+            remaining = http.open(
                 dataSpec.buildUpon()
-                    .setUri(Uri.parse(stream.audioUrl))
-                    .setHttpRequestHeaders(dataSpec.httpRequestHeaders + stream.headers)
+                    .setUri(Uri.parse(s.audioUrl))
+                    .setPosition(position)
+                    .setLength(length)
+                    .setHttpRequestHeaders(dataSpec.httpRequestHeaders + s.headers)
                     .build(),
             )
+            return remaining
         }
 
-        transferInitializing(dataSpec)
+        if (!transferring) transferInitializing(dataSpec)
         val session = sabrSessions.get(videoId, bootstrap)
         sabr = session
-        position = dataSpec.position
         if (position > session.contentLength) throw IOException("Position beyond end of SABR stream")
-        remaining = if (dataSpec.length != C.LENGTH_UNSET.toLong()) dataSpec.length else session.contentLength - position
-        transferStarted(dataSpec)
+        remaining = if (length != C.LENGTH_UNSET.toLong()) length else session.contentLength - position
+        if (!transferring) {
+            transferring = true
+            transferStarted(dataSpec)
+        }
         return remaining
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-        delegate?.let { return it.read(buffer, offset, length) }
-        val session = sabr ?: throw IOException("Not opened")
-        if (length == 0) return 0
-        if (remaining == 0L) return C.RESULT_END_OF_INPUT
-        val n = session.read(position, buffer, offset, minOf(length.toLong(), remaining).toInt())
-        if (n < 0) return C.RESULT_END_OF_INPUT
-        position += n
-        remaining -= n
-        bytesTransferred(n)
-        return n
+        while (true) {
+            delegate?.let { return it.read(buffer, offset, length) }
+            val session = sabr ?: throw IOException("Not opened")
+            if (length == 0) return 0
+            if (remaining == 0L) return C.RESULT_END_OF_INPUT
+            val n = try {
+                session.read(position, buffer, offset, minOf(length.toLong(), remaining).toInt())
+            } catch (e: StreamRejectedException) {
+                switchStream(e)
+                continue
+            }
+            if (n < 0) return C.RESULT_END_OF_INPUT
+            position += n
+            remaining -= n
+            bytesTransferred(n)
+            return n
+        }
+    }
+
+    /** YouTube cortó la conexión a media canción: se sigue desde el mismo byte por otra. */
+    private fun switchStream(cause: StreamRejectedException) {
+        val videoId = spec?.uri?.lastPathSegment ?: throw cause
+        val old = stream ?: throw cause
+        val new = runBlocking { youtube.replaceStream(videoId, old) } ?: throw cause
+        ProblemLog.add("conexión ${old.profileId} cortada en el byte $position, sigue por ${new.profileId}")
+        if (AudioFile(new.itag, new.contentLengthBytes) != AudioFile(old.itag, old.contentLengthBytes)) throw AudioFileChangedException()
+        sabr = null
+        openStream(videoId, new, remaining)
     }
 
     override fun getUri(): Uri? = uri
@@ -82,8 +124,9 @@ class AuraDataSource(
             delegate = null
             it.close()
         }
-        if (sabr != null) {
-            sabr = null // la sesión se conserva: ExoPlayer reabre la misma canción al buscar
+        sabr = null // la sesión se conserva: ExoPlayer reabre la misma canción al buscar
+        if (transferring) {
+            transferring = false
             transferEnded()
         }
     }
@@ -97,10 +140,24 @@ class AuraDataSource(
         private val http: DataSource.Factory,
         private val sabrSessions: SabrSessions,
     ) : DataSource.Factory {
+        private val files = ConcurrentHashMap<String, AudioFile>()
+
         override fun createDataSource(): DataSource =
-            AuraDataSource(youtube, http.createDataSource(), sabrSessions)
+            AuraDataSource(youtube, http.createDataSource(), sabrSessions, files)
+
+        /** Se borró lo guardado de esta canción: puede volver a empezar con otro archivo. */
+        fun forget(videoId: String) { files.remove(videoId) }
     }
 }
+
+/** Identifica el archivo de audio: con otro formato, los bytes ya guardados no sirven. */
+data class AudioFile(val itag: Int, val length: Long?)
+
+/** YouTube ahora ofrece otro archivo para la misma canción: mezclar los dos la dañaría. */
+class AudioFileChangedException : IOException("Audio file changed")
+
+/** true si [T] está entre las causas del error. */
+inline fun <reified T : Throwable> Throwable?.causedBy(): Boolean = generateSequence(this) { it.cause }.take(10).any { it is T }
 
 /**
  * Sesiones SABR vivas, una por canción. Se reutilizan entre aperturas (ExoPlayer reabre la fuente
@@ -124,7 +181,7 @@ class SabrSessions(
             sessions.remove(videoId)
             session.close()
         }
-        val session = SabrSession(videoId, bootstrap, youtube.httpClient, cacheDir, { positionFor(videoId) }, followReader)
+        val session = SabrSession(videoId, bootstrap, youtube.httpClient, cacheDir, { positionFor(videoId) }, followReader, ProblemLog::add)
         sessions[videoId] = bootstrap to session
         while (sessions.size > MAX_SESSIONS) {
             val oldest = sessions.keys.first()
