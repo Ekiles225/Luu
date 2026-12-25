@@ -17,9 +17,9 @@ android {
         applicationId = "com.aura.music"
         minSdk = 26
         targetSdk = 37
-        versionCode = (project.findProperty("versionCodeOverride") as String?)?.toInt() ?: 9
+        versionCode = (project.findProperty("versionCodeOverride") as String?)?.toInt() ?: 10
         // -PversionNameOverride=0.1.0-test: para probar el aviso de actualización contra GitHub.
-        versionName = (project.findProperty("versionNameOverride") as String?) ?: "0.6.0"
+        versionName = (project.findProperty("versionNameOverride") as String?) ?: "0.6.1"
         // ./gradlew assembleDebug -PforceSabr fuerza streams SABR para probarlos.
         buildConfigField("boolean", "FORCE_SABR", (project.findProperty("forceSabr") != null).toString())
         // ./gradlew assembleDebug -PforceClient=WEB_REMIX fuerza un cliente que usa PoToken.
